@@ -3,7 +3,7 @@
   #define MyAppVersion "20260911.02"
 #endif
 #define MyAppPublisher "CrabDesk"
-#define MyAppExeName "CrabDesk.WinUI.exe"
+#define MyAppExeName "CrabDesk.exe"
 #ifndef MyPublishPath
   #define MyPublishPath "..\artifacts\publish\win-x64"
 #endif
@@ -24,7 +24,7 @@ DefaultGroupName=CrabDesk
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
-SetupIconFile=..\CrabDesk.WinUI\Assets\CrabDesk.ico
+SetupIconFile=..\CrabDesk.Host\Assets\CrabDesk.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -39,6 +39,19 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Source: "{#MyPublishPath}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+; Retired private WinUI files only. Shared runtimes and user data are outside this directory.
+Type: files; Name: "{app}\CrabDesk.WinUI.*"
+Type: files; Name: "{app}\App.xbf"
+Type: files; Name: "{app}\MainWindow.xbf"
+Type: files; Name: "{app}\Views\*.xbf"
+Type: files; Name: "{app}\Windows\*.xbf"
+Type: files; Name: "{app}\Controls\*.xbf"
+Type: files; Name: "{app}\Resources\*.xbf"
+Type: files; Name: "{app}\Microsoft.WinUI*.dll"
+Type: files; Name: "{app}\Microsoft.UI.Xaml*.dll"
+Type: files; Name: "{app}\Microsoft.WindowsAppSDK*.dll"
+Type: files; Name: "{app}\Microsoft.Graphics.Canvas*.dll"
+Type: files; Name: "{app}\Microsoft.WindowsAppRuntime*.dll"
 ; Releases up to 1.0.0 shipped a self-contained flavor that put the .NET host
 ; app-local. Inno Setup only overwrites files present in the new payload, so
 ; upgrading from that flavor leaves hostfxr.dll behind, which pins the .NET
@@ -54,7 +67,6 @@ Type: files; Name: "{app}\coreclr.dll"
 Type: files; Name: "{app}\createdump.exe"
 Type: files; Name: "{app}\hostfxr.dll"
 Type: files; Name: "{app}\hostpolicy.dll"
-Type: files; Name: "{app}\Microsoft.WindowsAppRuntime.dll"
 Type: files; Name: "{app}\mscordaccore*.dll"
 Type: files; Name: "{app}\mscordbi.dll"
 Type: files; Name: "{app}\mscorrc.dll"
@@ -76,5 +88,20 @@ Filename: "{app}\{#MyAppExeName}"; Description: "启动 CrabDesk"; Flags: nowait
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--exit-existing"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "StopCrabDesk"
 
 [Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CrabDesk"; ValueData: """{app}\{#MyAppExeName}"""; Check: HasLegacyStartup
 Root: HKCU; Subkey: "Software\Classes\DesktopBackground\Shell\CrabDesk"; Flags: uninsdeletekey dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\CrabDesk.DesktopContextMenu.Commands"; Flags: uninsdeletekey dontcreatekey
+
+[Code]
+function HasLegacyStartup: Boolean;
+var
+  Command, Previous: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CrabDesk', Command) then
+  begin
+    Previous := ExpandConstant('"{app}\CrabDesk.WinUI.exe"');
+    Result := (CompareText(Trim(Command), Previous) = 0) or
+              (CompareText(Trim(Command), Previous + ' --background') = 0);
+  end;
+end;

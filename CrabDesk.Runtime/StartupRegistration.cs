@@ -24,7 +24,7 @@ internal static class StartupRegistration
             // The launch-to-tray preference decides whether to show settings.
             // Forcing --background here overrides that preference at logon.
             var executable = executablePath ?? Environment.ProcessPath
-                ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.WinUI.exe");
+                ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.exe");
             key.SetValue(ValueName, $"\"{executable}\"");
         }
         else

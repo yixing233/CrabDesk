@@ -19,28 +19,33 @@ public sealed partial class CrabDeskRuntime
         return Directory.Exists(coodeskerDir) || !string.IsNullOrEmpty(FindCoodeskerDll());
     }
 
-    public Task<CoodeskerMigrationResult> MigrateFromLocalCoodeskerAsync(bool overwrite = true) =>
-        MigrateFromCoodeskerAsync(backupFilePath: null, overwrite: overwrite);
+    public Task<CoodeskerMigrationResult> MigrateFromLocalCoodeskerAsync(bool overwrite = true,
+        CancellationToken cancellationToken = default, Action? beforeApply = null) =>
+        MigrateFromCoodeskerAsync(null, overwrite, cancellationToken, beforeApply);
 
     public Task<CoodeskerMigrationResult> ImportFromCoodeskerBackupAsync(
         string backupFilePath,
-        bool overwrite = true) =>
-        MigrateFromCoodeskerAsync(backupFilePath: backupFilePath, overwrite: overwrite);
+        bool overwrite = true, CancellationToken cancellationToken = default, Action? beforeApply = null) =>
+        MigrateFromCoodeskerAsync(backupFilePath, overwrite, cancellationToken, beforeApply);
 
     private async Task<CoodeskerMigrationResult> MigrateFromCoodeskerAsync(
-        string? backupFilePath = null,
-        bool overwrite = true)
+        string? backupFilePath, bool overwrite, CancellationToken cancellationToken, Action? beforeApply)
     {
         // 1. Take safety snapshot of current state
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             var backupService = GetBackupService();
-            await backupService.CreateAsync(State, CaptureDesktopBackup());
+            await backupService.CreateAsync(State, CaptureDesktopBackup(), cancellationToken);
         }
-        catch { }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return new(false, $"创建安全备份失败，已停止迁移。{error.Message}", 0, 0, []);
+        }
 
         // 2. Extract Coodesker boxes (100% 1:1 raw from Coodesker data)
-        var coodeskerBoxes = await ExtractCoodeskerBoxesAsync(backupFilePath);
+        var coodeskerBoxes = await ExtractCoodeskerBoxesAsync(backupFilePath, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (coodeskerBoxes.Count == 0)
         {
             return new CoodeskerMigrationResult(
@@ -51,6 +56,7 @@ public sealed partial class CrabDeskRuntime
                 []);
         }
 
+        beforeApply?.Invoke();
         var previous = State;
         try
         {
@@ -83,17 +89,20 @@ public sealed partial class CrabDeskRuntime
         }
     }
 
-    private static async Task<List<CoodeskerBoxModel>> ExtractCoodeskerBoxesAsync(string? backupFilePath)
+    private static async Task<List<CoodeskerBoxModel>> ExtractCoodeskerBoxesAsync(
+        string? backupFilePath, CancellationToken cancellationToken)
     {
-        // Priority 1: User explicitly provided a file
-        if (!string.IsNullOrWhiteSpace(backupFilePath) && File.Exists(backupFilePath))
+        // File import must never fall through to a different local layout.
+        if (backupFilePath is not null)
         {
+            if (!File.Exists(backupFilePath)) return [];
             try
             {
-                var text = await File.ReadAllTextAsync(backupFilePath);
+                var text = await File.ReadAllTextAsync(backupFilePath, cancellationToken);
                 var parsed = CoodeskerMigrationService.ParseCoodeskerLayoutJson(text);
                 if (parsed.Count > 0) return parsed;
             }
+            catch (OperationCanceledException) { throw; }
             catch { }
 
             var decrypted = DecryptCoodeskerCache(backupFilePath);
@@ -102,9 +111,10 @@ public sealed partial class CrabDeskRuntime
                 var parsed = CoodeskerMigrationService.ParseCoodeskerLayoutJson(decrypted);
                 if (parsed.Count > 0) return parsed;
             }
+            return [];
         }
 
-        // Priority 2: From local machine Coodesker cache
+        // Local migration uses the installed application's data.
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var cachePath = Path.Combine(appData, "Coodesker", "cache", "desk.cache");
         if (File.Exists(cachePath))

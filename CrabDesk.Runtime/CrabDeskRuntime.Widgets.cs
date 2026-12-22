@@ -13,6 +13,8 @@ public sealed partial class CrabDeskRuntime
     private readonly Dictionary<Guid, DateTimeOffset> _weatherRetryAt = [];
     public Guid? RequestedWidgetId { get; private set; }
     private bool _widgetNavigationPending;
+    private TodoDatesPopup? _todoDates;
+    private WeatherPopup? _weatherPopup;
     public event Action<DesktopWidget>? WidgetWeatherDetailsRequested;
     public event Action<DesktopWidget>? WidgetWeatherLocationsRequested;
     public event Action<DesktopWidget, WidgetTodoItem, WidgetTodoDateAnchor?>? WidgetTodoDatesRequested;
@@ -29,8 +31,26 @@ public sealed partial class CrabDeskRuntime
             WidgetWeatherDetailsRequested?.Invoke(widget);
     }
 
+    internal void ShowWeatherDetails(DesktopWidget widget) => ShowWeather(widget, false);
+    internal void ShowWeatherLocations(DesktopWidget widget) => ShowWeather(widget, true);
+
+    private void ShowWeather(DesktopWidget widget, bool locations)
+    {
+        var center = widget.Placement == WidgetPlacement.Center && IsWidgetCenterVisible ? _widgetCenter : null;
+        var monitor = Monitors.FirstOrDefault(m => m.Id == widget.MonitorId) ?? Monitors.FirstOrDefault();
+        if (_disposed || monitor is null) return;
+        _weatherPopup?.Dismiss();
+        var popup = locations ? (WeatherPopup)new WeatherLocationsPopup(this, widget, monitor)
+                              : new WeatherDetailsPopup(this, widget, monitor);
+        _weatherPopup = popup;
+        popup.Disposed += (_, _) => { if (ReferenceEquals(_weatherPopup, popup)) _weatherPopup = null; };
+        popup.Present(center);
+        if (!locations) _ = RefreshWidgetWeatherAsync(widget, force: widget.Weather?.Hourly.Count == 0);
+    }
+
     internal void DismissDesktopWidgetInput()
     {
+        _todoDates?.Dismiss();
         _surfaceManager?.DismissWidgetInputs();
         _widgetCenter?.DismissWidgetInputs();
     }
@@ -96,6 +116,13 @@ public sealed partial class CrabDeskRuntime
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         var existing = State.Widgets.FirstOrDefault(widget => widget.Kind == kind);
         if (existing is not null) return existing;
+        if (kind == DesktopWidgetKind.FileShelf)
+        {
+            var shelf = new DesktopWidget { Kind = kind, FileShelfFloating = new() { Enabled = true } };
+            State.Widgets.Add(shelf);
+            WidgetChanged(shelf);
+            return shelf;
+        }
         var monitor = Monitors.FirstOrDefault(m => m.Id == monitorId) ?? Monitors.FirstOrDefault(m => m.IsPrimary) ?? Monitors.FirstOrDefault();
         if (monitor is null) throw new InvalidOperationException("没有可用的显示器。");
         var size = DesktopWidgets.DefaultSize(kind);
@@ -138,7 +165,7 @@ public sealed partial class CrabDeskRuntime
     public void WidgetChanged(DesktopWidget widget)
     {
         if (_disposed || !State.Widgets.Contains(widget)) return;
-        RefreshWidgetSurfaces();
+        if (widget.Placement != WidgetPlacement.Floating) RefreshWidgetSurfaces();
         Changed?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
     }
@@ -216,10 +243,15 @@ public sealed partial class CrabDeskRuntime
 
     public void OpenWidgetEditor(Guid? id = null)
     {
-        RequestedWidgetId = id;
-        _widgetNavigationPending = true;
+        QueueWidgetNavigation(id);
         RequestShowSettings("widgets");
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void QueueWidgetNavigation(Guid? id)
+    {
+        RequestedWidgetId = id;
+        _widgetNavigationPending = true;
     }
 
     public bool TryConsumeWidgetNavigation(out Guid? widgetId)
@@ -288,6 +320,21 @@ public sealed partial class CrabDeskRuntime
             widget.Tasks.FirstOrDefault(task => task.Id == taskId) is not { } task) return;
         DismissDesktopWidgetInput();
         WidgetTodoDatesRequested?.Invoke(widget, task, anchor);
+    }
+
+    internal void ShowTodoDates(DesktopWidget widget, WidgetTodoItem task, WidgetTodoDateAnchor? anchor)
+    {
+        var monitor = anchor?.Monitor ?? Monitors.FirstOrDefault(m => m.Id == widget.MonitorId) ?? Monitors.FirstOrDefault();
+        if (monitor is null || _disposed) return;
+        var popup = TodoDatesPopup.Create(this, widget, task, monitor, anchor);
+        _todoDates = popup;
+        popup.Disposed += (_, _) => { if (ReferenceEquals(_todoDates, popup)) _todoDates = null; };
+        try { popup.Present(); }
+        catch
+        {
+            popup.Dispose();
+            throw;
+        }
     }
 
     public Task<IReadOnlyList<WeatherLocation>> SearchWidgetCitiesAsync(string city, CancellationToken cancellationToken = default) =>
@@ -454,6 +501,8 @@ public sealed partial class CrabDeskRuntime
 
     private void DisposeWidgets()
     {
+        _todoDates?.Dispose();
+        _weatherPopup?.Dispose();
         _fileShelfLifetime?.Cancel();
         _fileShelfLifetime?.Dispose();
         _fileShelfLifetime = null;

@@ -104,16 +104,23 @@ internal abstract partial class WidgetSurfaceController
         FinishWidgetPress(false);
         _pressedFileShelfItemId = null;
         if (paths.Length == 0) return true;
-        var data = new Forms.DataObject();
-        var files = new StringCollection(); files.AddRange(paths);
-        data.SetFileDropList(files);
-        data.SetData(FileShelfDragFormat, widget.Id.ToString("D"));
-        FileClipboardCodec.WritePreferredDropEffect(data, move: false);
+        var data = CreateFileShelfDragData(widget.Id, paths);
         _fileShelfItemDragging = true;
         try { DoDragDrop(data, Forms.DragDropEffects.Copy); }
         catch (Exception exception) { DiagnosticLog.Error("File shelf drag failed", exception); }
         finally { _fileShelfItemDragging = false; Capture = false; SetFileShelfDropTarget(null); RequestVisualLayerRender(); }
         return true;
+    }
+
+    internal static Forms.DataObject CreateFileShelfDragData(Guid widgetId, string[] paths)
+    {
+        var data = new Forms.DataObject();
+        var files = new StringCollection();
+        files.AddRange(paths);
+        data.SetFileDropList(files);
+        data.SetData(FileShelfDragFormat, widgetId.ToString("D"));
+        FileClipboardCodec.WritePreferredDropEffect(data, move: false);
+        return data;
     }
 
     protected bool HandleFileShelfClick(DesktopWidget widget, PointF point)

@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-using System.Text;
 using Forms = System.Windows.Forms;
 
 namespace CrabDesk.Runtime;
@@ -10,21 +9,16 @@ public sealed class FileShelfNativeDropTarget : IDisposable
 {
     private readonly List<IntPtr> _windows = [];
     private readonly DropTarget _target;
+    internal IDropTarget Target => _target;
     private bool _disposed;
 
-    public FileShelfNativeDropTarget(IntPtr window, Func<string[], string?, bool> accepts, Action<bool> hover, Action<string[]> drop)
+    public FileShelfNativeDropTarget(IEnumerable<IntPtr> windows, Func<string[], string?, bool> accepts, Action<bool> hover, Action<string[]> drop)
     {
         _target = new DropTarget(accepts, hover, drop);
         Marshal.ThrowExceptionForHR(OleInitialize(IntPtr.Zero));
         try
         {
-            Register(window);
-            EnumChildWindows(window, (child, _) =>
-            {
-                var name = new StringBuilder(128); GetClassName(child, name, name.Capacity);
-                if (name.ToString() == "Microsoft.UI.Content.DesktopChildSiteBridge") Register(child);
-                return true;
-            }, IntPtr.Zero);
+            foreach (var handle in windows.Distinct()) Register(handle);
         }
         catch { Dispose(); throw; }
     }
@@ -82,20 +76,17 @@ public sealed class FileShelfNativeDropTarget : IDisposable
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] internal struct NativePoint { public int X, Y; }
     [ComVisible(true), Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDropTarget
+    internal interface IDropTarget
     {
         [PreserveSig] int DragEnter([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keys, NativePoint point, ref uint effect);
         [PreserveSig] int DragOver(uint keys, NativePoint point, ref uint effect);
         [PreserveSig] int DragLeave();
         [PreserveSig] int Drop([MarshalAs(UnmanagedType.Interface)] IDataObject data, uint keys, NativePoint point, ref uint effect);
     }
-    private delegate bool EnumWindowProc(IntPtr hwnd, IntPtr data);
     [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
     [DllImport("ole32.dll")] private static extern void OleUninitialize();
     [DllImport("ole32.dll")] private static extern int RegisterDragDrop(IntPtr hwnd, [MarshalAs(UnmanagedType.Interface)] IDropTarget target);
     [DllImport("ole32.dll")] private static extern int RevokeDragDrop(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hwnd, EnumWindowProc callback, IntPtr data);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
 }

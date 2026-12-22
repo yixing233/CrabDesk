@@ -17,6 +17,8 @@ internal abstract partial class DesktopWidgetInputForm
 
     private sealed record PopupMaterial(Color Background, byte Alpha, bool Acrylic, bool Dark, double Radius);
 
+    protected virtual double PopupRadius(GlobalAppearanceSettings settings) => settings.ResolveWidgetCornerRadius() > 0 ? 8 : 0;
+
     internal void ApplyPopupMaterial(BoxAppearance appearance, GlobalAppearanceSettings settings, bool? acrylic = null)
     {
         if (_entranceSurface is not System.Windows.Controls.Border surface) return;
@@ -25,7 +27,7 @@ internal abstract partial class DesktopWidgetInputForm
         var useAcrylic = acrylic ?? settings.UseAcrylicBoxes;
         var material = new PopupMaterial(background,
             (byte)Math.Round(255 * appearance.ResolveBackgroundOpacity(useAcrylic)),
-            useAcrylic, dark, settings.ResolveWidgetCornerRadius() > 0 ? 8 : 0);
+            useAcrylic, dark, PopupRadius(settings));
         if (_popupMaterial == material) return;
         _popupMaterial = material;
         BackColor = background;

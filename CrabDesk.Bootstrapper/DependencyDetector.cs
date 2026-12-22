@@ -11,8 +11,8 @@ internal static class DependencyDetector
             IsDotNetDesktopRuntimeInstalled(dependency.RequiredMajorVersion, dependency.MinimumVersion),
         SetupDependencyKind.VisualCppRuntime =>
             IsVisualCppRuntimeInstalled(dependency.MinimumVersion ?? new Version(14, 0)),
-        SetupDependencyKind.WindowsAppRuntime =>
-            WindowsAppRuntimeDetector.Detect(dependency).IsInstalled,
+        SetupDependencyKind.WebView2 =>
+            WebView2Detector.IsInstalled(),
         _ => false
     };
 
@@ -125,16 +125,6 @@ internal static class DependencyDetector
         }
     }
 
-    internal static bool IsSupportedPackageVersion(string? versionText, Version? minimumVersion)
-    {
-        if (!Version.TryParse(versionText?.Trim(), out var version))
-        {
-            return false;
-        }
-
-        return minimumVersion is null || version >= minimumVersion;
-    }
-
     internal static bool TryGetExistingInstallation(out string? installPath, out string? installedVersion)
     {
         installPath = null;
@@ -181,7 +171,8 @@ internal static class DependencyDetector
 
         foreach (var dir in candidates)
         {
-            var exe = Path.Combine(dir, "CrabDesk.WinUI.exe");
+            var exe = Path.Combine(dir, "CrabDesk.exe");
+            if (!File.Exists(exe)) exe = Path.Combine(dir, "CrabDesk.WinUI.exe");
             if (File.Exists(exe))
             {
                 installPath = dir;

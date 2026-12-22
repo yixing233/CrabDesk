@@ -12,10 +12,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "Backup service verification failed with exit code $LASTEXITCODE."
 }
 
-dotnet test (Join-Path $root "CrabDesk.WinUI.Tests\CrabDesk.WinUI.Tests.csproj") `
-    -c $Configuration
-if ($LASTEXITCODE -ne 0) {
-    throw "WinUI backup presentation verification failed with exit code $LASTEXITCODE."
-}
+dotnet test (Join-Path $root "CrabDesk.Runtime.Tests\CrabDesk.Runtime.Tests.csproj") `
+    -c $Configuration --filter "FullyQualifiedName~SettingsWorkspaceTests"
+if ($LASTEXITCODE -ne 0) { throw "Settings maintenance verification failed." }
 
-Write-Host "Backup restore and WinUI presentation verification passed."
+Write-Host "Backup restore and settings maintenance verification passed."

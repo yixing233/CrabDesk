@@ -17,7 +17,7 @@ if (-not $output.StartsWith($artifacts, [System.StringComparison]::OrdinalIgnore
 if ($StabilitySeconds -ne 0 -and $StabilitySeconds -lt 30) {
     throw "StabilitySeconds must be zero or at least 30."
 }
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
+if (@(Get-Process -Name CrabDesk,CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
     throw "Close the running CrabDesk instance before starting the full verification suite."
 }
 [System.IO.Directory]::CreateDirectory($output) | Out-Null
@@ -34,7 +34,7 @@ function Get-ExplorerHideIcons {
 function Assert-EnvironmentRestored([int]$ExpectedHideIcons) {
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
-        $processes = @(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue)
+        $processes = @(Get-Process -Name CrabDesk,CrabDesk.WinUI -ErrorAction SilentlyContinue)
         $hideIcons = Get-ExplorerHideIcons
         if ($processes.Count -eq 0 -and $hideIcons -eq $ExpectedHideIcons) {
             return
@@ -92,6 +92,7 @@ function Invoke-VerificationStep([string]$Name, [scriptblock]$Action) {
 $startedAt = [DateTimeOffset]::Now
 try {
     Invoke-VerificationStep "Release build" {
+        & (Join-Path $PSScriptRoot "build-settings.ps1") -Test
         dotnet build (Join-Path $root "CrabDesk.sln") -c Release
         if ($LASTEXITCODE -ne 0) { throw "dotnet build exited with code $LASTEXITCODE." }
     }
@@ -100,7 +101,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "dotnet test exited with code $LASTEXITCODE." }
     }
     Invoke-VerificationStep "Framework-dependent publish" {
-        & (Join-Path $PSScriptRoot "publish.ps1")
+        & (Join-Path $PSScriptRoot "publish.ps1") -SettingsBuilt
     }
     Invoke-VerificationStep "Backup restore UI" {
         & (Join-Path $PSScriptRoot "verify-backup-restore-ui.ps1")

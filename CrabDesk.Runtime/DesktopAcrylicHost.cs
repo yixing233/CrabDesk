@@ -453,7 +453,7 @@ internal sealed class DesktopAcrylicHost : Forms.Form
         {
             Visual = compositor.CreateSpriteVisual();
             _blurBrush = factory?.CreateBrush();
-            _blurBrush?.SetSourceParameter("Backdrop", brush);
+            _blurBrush?.SetSourceParameter(AcrylicBlurFactory.SourceName, brush);
             Visual.Brush = _blurBrush ?? brush;
             _geometry = compositor.CreateRoundedRectangleGeometry();
             _clip = compositor.CreateGeometricClip(_geometry);
@@ -477,7 +477,7 @@ internal sealed class DesktopAcrylicHost : Forms.Form
             // the clear desktop below native strength, then increase the blur
             // kernel above native strength. Foreground pixels stay separate.
             Visual.Opacity = Math.Clamp(strength / 50f, 0, 1) * (_previous?.Opacity ?? 1);
-            _blurBrush?.Properties.InsertScalar("BackdropBlur.BlurAmount",
+            _blurBrush?.Properties.InsertScalar(AcrylicBlurFactory.AmountPath,
                 Math.Max(0, strength - 50) * .6f * (_previous?.DpiScale ?? 1));
         }
 

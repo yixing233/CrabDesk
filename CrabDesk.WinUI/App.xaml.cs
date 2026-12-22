@@ -1,6 +1,6 @@
 using System.Threading;
 using CrabDesk.Core;
-using CrabDesk.Core;
+using CrabDesk.Core.SettingsProtocol;
 using CrabDesk.Native;
 using CrabDesk.Runtime;
 using CrabDesk.WinUI.Services;
@@ -16,6 +16,7 @@ namespace CrabDesk.WinUI;
 public partial class App : Application
 {
     private readonly ServiceProvider _services;
+    private readonly List<RegisteredWaitHandle> _commandListeners = [];
     private Mutex? _singleInstanceMutex;
     private bool _ownsSingleInstanceMutex;
     private EventWaitHandle? _activateEvent;
@@ -25,14 +26,12 @@ public partial class App : Application
     private EventWaitHandle? _createBoxEvent;
     private EventWaitHandle? _reconnectEvent;
     private EventWaitHandle? _refreshDesktopEvent;
-    private EventWaitHandle? _settingsEvent;
-    private EventWaitHandle? _widgetsEvent;
+    private readonly Dictionary<(string Page, bool Legacy), EventWaitHandle> _settingsEvents = [];
     private EventWaitHandle? _undoOrganizationEvent;
     private MainWindow? _window;
     private AiOrganizationWindow? _aiOrganizationWindow;
-    private WeatherDetailsWindow? _weatherDetailsWindow;
-    private TodoDatesWindow? _todoDatesWindow;
     private CrabDeskRuntime? _runtime;
+    private SettingsRuntimeBridge? _settingsBridge;
     private int _runtimeDisposed;
 
     public App()
@@ -87,8 +86,13 @@ public partial class App : Application
         var reconnect = commandLine.Any(argument => string.Equals(argument, "--reconnect", StringComparison.OrdinalIgnoreCase));
         var refreshDesktop = commandLine.Any(argument => string.Equals(argument, "--refresh-desktop", StringComparison.OrdinalIgnoreCase));
         var undoOrganization = commandLine.Any(argument => string.Equals(argument, "--undo-organization", StringComparison.OrdinalIgnoreCase));
-        var showSettings = commandLine.Any(argument => string.Equals(argument, "--show-settings", StringComparison.OrdinalIgnoreCase));
-        var showWidgets = commandLine.Any(argument => string.Equals(argument, "--show-widgets", StringComparison.OrdinalIgnoreCase));
+        var legacySettings = commandLine.Contains("--legacy-settings", StringComparer.OrdinalIgnoreCase);
+        var showSettings = legacySettings || commandLine.Contains("--show-settings", StringComparer.OrdinalIgnoreCase);
+        var settingsPage = GetArgumentValue(commandLine, "--show-settings")?.ToLowerInvariant();
+        var showWidgets = settingsPage == "widgets" || commandLine.Contains("--show-widgets", StringComparer.OrdinalIgnoreCase);
+        if (showWidgets) settingsPage = "widgets";
+        if (settingsPage == "diagnostics") settingsPage = "about";
+        if (settingsPage is null || !SettingsCommandHandler.Routes.Contains(settingsPage)) settingsPage = "general";
         var validationPage = GetArgumentValue(commandLine, "--validation-page");
         var validationTheme = GetArgumentValue(commandLine, "--validation-theme");
         var validationScale = GetArgumentValue(commandLine, "--validation-scale");
@@ -99,14 +103,16 @@ public partial class App : Application
         _ownsSingleInstanceMutex = createdNew;
         if (!createdNew)
         {
-            SignalExistingInstance(showWidgets ? @"Local\CrabDesk.Widgets" : GetCommandEventName(
+            SignalExistingInstance(GetCommandEventName(
                 exit,
                 organize,
                 aiOrganize,
                 createBox,
                 reconnect,
                 refreshDesktop,
-                showSettings,
+                showSettings || showWidgets,
+                legacySettings,
+                settingsPage,
                 undoOrganization));
             Exit();
             return;
@@ -125,8 +131,11 @@ public partial class App : Application
         _createBoxEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.CreateBox");
         _reconnectEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.Reconnect");
         _refreshDesktopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.RefreshDesktop");
-        _settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.Settings");
-        _widgetsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.Widgets");
+        foreach (var page in SettingsCommandHandler.Routes)
+        {
+            foreach (var legacy in new[] { false, true })
+                _settingsEvents[(page, legacy)] = new EventWaitHandle(false, EventResetMode.AutoReset, SettingsEvent(page, legacy));
+        }
         _undoOrganizationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CrabDesk.UndoOrganization");
 
         var runtime = GetService<CrabDeskRuntime>();
@@ -136,15 +145,12 @@ public partial class App : Application
         GetService<IThemeService>().Apply(runtime.State.Settings.ThemeMode);
 
         _window = GetService<MainWindow>();
-        if (showWidgets) _window.NavigateTo("widgets");
         AppDiagnostic.Info("MainWindow created");
+
+        StartSettingsPipeServer(runtime, _window.DispatcherQueue);
         if (Enum.TryParse<ApplicationThemeMode>(validationTheme, true, out var requestedTheme))
         {
             GetService<IThemeService>().Apply(requestedTheme);
-        }
-        if (!string.IsNullOrWhiteSpace(validationPage))
-        {
-            _window.NavigateTo(validationPage);
         }
         if (double.TryParse(validationScale, out var scale) &&
             double.TryParse(validationWidth, out var width) &&
@@ -153,68 +159,9 @@ public partial class App : Application
             _window.ApplyValidationViewport(width, height, scale);
         }
         _window.ApplyValidationPane(validationPane);
-        runtime.ShowSettingsRequested += (_, eventArgs) =>
-        {
-            if (!string.IsNullOrWhiteSpace(eventArgs.Page))
-            {
-                _window.NavigateTo(eventArgs.Page);
-            }
-            ActivateWindow();
-        };
-        runtime.AiOrganizationRequested += (_, _) => OpenAiOrganizationWorkbench();
-        runtime.DesktopConfirmationHandler = request =>
-        {
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var queue = _window?.DispatcherQueue;
-            if (queue is null)
-            {
-                completion.TrySetResult(false);
-                return completion.Task;
-            }
-            queue.TryEnqueue(async () =>
-            {
-                try
-                {
-                    var confirmed = await DesktopConfirmWindow.ShowAsync(
-                        request.OwnerHandle,
-                        request.Title,
-                        request.Message,
-                        request.PrimaryText,
-                        runtime.IsDarkTheme);
-                    completion.TrySetResult(confirmed);
-                }
-                catch (Exception exception)
-                {
-                    AppDiagnostic.Error("Desktop confirmation dialog failed: " + exception.Message, exception);
-                    completion.TrySetResult(false);
-                }
-            });
-            return completion.Task;
-        };
-        void ShowWeather(DesktopWidget widget, bool locations)
-        {
-            _weatherDetailsWindow?.Close();
-            var details = new WeatherDetailsWindow(runtime, widget, locationsOnly: locations);
-            _weatherDetailsWindow = details;
-            details.Closed += (_, _) => { if (ReferenceEquals(_weatherDetailsWindow, details)) _weatherDetailsWindow = null; };
-            details.Activate();
-            if (!locations) _ = runtime.RefreshWidgetWeatherAsync(widget, force: widget.Weather?.Hourly.Count == 0);
-        }
-        runtime.WidgetWeatherDetailsRequested += widget => ShowWeather(widget, false);
-        runtime.WidgetWeatherLocationsRequested += widget => ShowWeather(widget, true);
-        runtime.WidgetTodoDatesRequested += (widget, task, anchor) =>
-        {
-            if (_todoDatesWindow is null)
-            {
-                var dates = new TodoDatesWindow(runtime);
-                _todoDatesWindow = dates;
-                dates.Closed += (_, _) => { if (ReferenceEquals(_todoDatesWindow, dates)) _todoDatesWindow = null; };
-            }
-            _todoDatesWindow.Present(widget, task, anchor);
-        };
+        runtime.ShowSettingsRequested += (_, eventArgs) => OpenSettings(eventArgs.Page);
+        runtime.AiOrganizationRequested += (_, _) => OpenSettings("ai");
         runtime.ExitRequested += (_, _) => Shutdown();
-        runtime.Changed += FileShelvesChanged;
-        ReconcileFileShelves();
         StartCommandListeners(runtime, _window.DispatcherQueue);
         // A context-menu invocation may start CrabDesk as the first instance,
         // in which case there is no resident process to signal above.
@@ -222,37 +169,54 @@ public partial class App : Application
         // Building the confirmation window on first use would stall the
         // shared UI thread right after the user clicks "删除盒子"; build it
         // once now, while idle, so a confirmation only has to show it.
-        _window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, DesktopConfirmWindow.Prewarm);
+        _window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, runtime.PrewarmDesktopConfirmation);
 
         if (organize) runtime.SmartOrganize();
-        if (aiOrganize) OpenAiOrganizationWorkbench();
+        if (aiOrganize) OpenSettings("ai", legacySettings);
         if (createBox) CreateBoxFromContext(runtime);
         if (undoOrganization) runtime.UndoLastOrganization();
 
         var background = refreshDesktop || commandLine.Any(argument =>
             string.Equals(argument, "--background", StringComparison.OrdinalIgnoreCase));
-        if (showWidgets || showSettings || (!background && !aiOrganize && !runtime.State.Settings.DesktopBehavior.LaunchToTray))
+        if (!string.IsNullOrWhiteSpace(validationPage))
         {
-            if (showSettings)
-            {
-                _window.NavigateTo("general");
-            }
-            _window.Activate();
-            AppDiagnostic.Info("MainWindow activated");
+            ShowLegacySettings(validationPage);
+        }
+        else if (!aiOrganize && (showSettings || showWidgets || (!background && !runtime.State.Settings.DesktopBehavior.LaunchToTray)))
+        {
+            OpenSettings(settingsPage, legacySettings);
         }
     }
 
-    internal void ActivateWindow()
+    private void OpenSettings(string? page = null, bool legacy = false)
     {
-        _window?.AppWindow.Show();
-        _window?.Activate();
+        if (page == "smart-organization") page = "organization";
+        Guid? widgetId = null;
+        if (page == "widgets") _runtime?.TryConsumeWidgetNavigation(out widgetId);
+        if (_settingsBridge is { } bridge) bridge.Launcher.Open(page, legacy, widgetId);
+        else ShowLegacySettings(page ?? "general", widgetId);
+    }
+
+    private void ShowLegacySettings(string page, Guid? widgetId = null)
+    {
+        if (page == "ai")
+        {
+            OpenAiOrganizationWorkbench();
+            return;
+        }
+        if (_window is null) return;
+        if (page == "widgets") _runtime?.QueueWidgetNavigation(widgetId);
+        _window.NavigateTo(page);
+        if (_window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+        _window.AppWindow.Show();
+        _window.Activate();
     }
 
     internal void Shutdown()
     {
-        CloseFileShelves();
-        _todoDatesWindow?.Close();
-        _weatherDetailsWindow?.Close();
+        _settingsBridge?.Dispose();
+        _settingsBridge = null;
         _aiOrganizationWindow?.Close();
         _aiOrganizationWindow = null;
         TryDisposeRuntime("Shutdown");
@@ -282,7 +246,7 @@ public partial class App : Application
         var dispatcher = DispatcherQueue.GetForCurrentThread()
             ?? throw new InvalidOperationException("WinUI dispatcher queue is unavailable.");
         services.AddSingleton(_ => new CrabDeskRuntime(action =>
-            dispatcher.TryEnqueue(() => action()), AcrylicBlurEffects.CreateFactory));
+            dispatcher.TryEnqueue(() => action()), AcrylicBlurFactory.CreateFactory));
         services.AddSingleton<ICrabDeskService, CrabDeskService>();
         services.AddSingleton<IInfoBarService, InfoBarService>();
         services.AddSingleton<IThemeService, ThemeService>();
@@ -308,15 +272,21 @@ public partial class App : Application
 
     private void StartCommandListeners(CrabDeskRuntime runtime, DispatcherQueue dispatcher)
     {
-        StartListener(_activateEvent!, dispatcher, ActivateWindow);
+        StartListener(_activateEvent!, dispatcher, () => OpenSettings());
         StartListener(_exitEvent!, dispatcher, Shutdown);
         StartListener(_organizeEvent!, dispatcher, () => runtime.SmartOrganize());
-        StartListener(_aiOrganizeEvent!, dispatcher, OpenAiOrganizationWorkbench);
+        StartListener(_aiOrganizeEvent!, dispatcher, () => OpenSettings("ai"));
         StartListener(_createBoxEvent!, dispatcher, () => CreateBoxFromContext(runtime));
         StartListener(_reconnectEvent!, dispatcher, () => _ = runtime.ReconnectDesktopAsync());
         StartListener(_refreshDesktopEvent!, dispatcher, runtime.RequestDesktopRefresh);
-        StartListener(_settingsEvent!, dispatcher, () => runtime.RequestShowSettings("general"));
-        StartListener(_widgetsEvent!, dispatcher, () => runtime.OpenWidgetEditor());
+        foreach (var (key, handle) in _settingsEvents)
+        {
+            StartListener(handle, dispatcher, () =>
+            {
+                if (key == ("widgets", false)) runtime.OpenWidgetEditor();
+                else OpenSettings(key.Page, key.Legacy);
+            });
+        }
         StartListener(_undoOrganizationEvent!, dispatcher, runtime.UndoLastOrganization);
     }
 
@@ -351,15 +321,14 @@ public partial class App : Application
         runtime.AddBox();
     }
 
-    private static void StartListener(EventWaitHandle handle, DispatcherQueue dispatcher, Action action)
+    private void StartListener(EventWaitHandle handle, DispatcherQueue dispatcher, Action action)
     {
-        _ = Task.Run(() =>
-        {
-            while (handle.WaitOne())
+        // Keep the thread pool available for pipe requests during cold startup.
+        _commandListeners.Add(ThreadPool.RegisterWaitForSingleObject(handle, (_, _) =>
+            dispatcher.TryEnqueue(() =>
             {
-                dispatcher.TryEnqueue(() => action());
-            }
-        });
+                if (_runtimeDisposed == 0) action();
+            }), null, Timeout.Infinite, executeOnlyOnce: false));
     }
 
     private static void SignalExistingInstance(string eventName)
@@ -382,17 +351,25 @@ public partial class App : Application
         bool reconnect,
         bool refreshDesktop,
         bool showSettings,
+        bool legacySettings,
+        string settingsPage,
         bool undoOrganization)
     {
         if (exit) return @"Local\CrabDesk.Exit";
         if (organize) return @"Local\CrabDesk.Organize";
-        if (aiOrganize) return @"Local\CrabDesk.AiOrganize";
+        if (aiOrganize) return legacySettings ? SettingsEvent("ai", true) : @"Local\CrabDesk.AiOrganize";
         if (createBox) return @"Local\CrabDesk.CreateBox";
         if (reconnect) return @"Local\CrabDesk.Reconnect";
         if (refreshDesktop) return @"Local\CrabDesk.RefreshDesktop";
-        if (showSettings) return @"Local\CrabDesk.Settings";
+        if (showSettings) return SettingsEvent(settingsPage, legacySettings);
         if (undoOrganization) return @"Local\CrabDesk.UndoOrganization";
         return @"Local\CrabDesk.Activate";
+    }
+
+    private static string SettingsEvent(string page, bool legacy)
+    {
+        var target = page == "general" ? "Settings" : char.ToUpperInvariant(page[0]) + page[1..];
+        return @"Local\CrabDesk." + (legacy ? "Legacy" : "") + target;
     }
 
     private static string? GetArgumentValue(IReadOnlyList<string> arguments, string name)
@@ -407,8 +384,26 @@ public partial class App : Application
         return null;
     }
 
+    private void StartSettingsPipeServer(CrabDeskRuntime runtime, DispatcherQueue dispatcher)
+    {
+        try
+        {
+            var adapter = new SettingsRuntime(runtime,
+                () => new SettingsCapabilities(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
+                    GetService<IFontCatalogService>().FontFamilies),
+                GetService<IThemeService>().Apply);
+            _settingsBridge = new SettingsRuntimeBridge(runtime, adapter, action => dispatcher.TryEnqueue(() => action()), ShowLegacySettings);
+        }
+        catch (Exception exception)
+        {
+            AppDiagnostic.Error("Settings pipe failed to start", exception);
+        }
+    }
+
     private void DisposeInstanceResources()
     {
+        foreach (var listener in _commandListeners) listener.Unregister(null);
+        _commandListeners.Clear();
         _activateEvent?.Dispose();
         _exitEvent?.Dispose();
         _organizeEvent?.Dispose();
@@ -416,8 +411,7 @@ public partial class App : Application
         _createBoxEvent?.Dispose();
         _reconnectEvent?.Dispose();
         _refreshDesktopEvent?.Dispose();
-        _settingsEvent?.Dispose();
-        _widgetsEvent?.Dispose();
+        foreach (var handle in _settingsEvents.Values) handle.Dispose();
         _undoOrganizationEvent?.Dispose();
         if (_ownsSingleInstanceMutex)
         {

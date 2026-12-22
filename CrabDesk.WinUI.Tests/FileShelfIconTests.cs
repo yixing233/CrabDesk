@@ -107,7 +107,7 @@ public sealed class FileShelfIconTests
     });
 
     [Fact]
-    public void BackgroundIconCompletionCachesBitmapAndRefreshesItsVisibleRow() => OnSta(() =>
+    public void BackgroundIconCompletionDoesNotRepaintFormerShelfRows() => OnSta(() =>
     {
         using var fixture = new Fixture();
         Directory.CreateDirectory(fixture.Root);
@@ -126,12 +126,11 @@ public sealed class FileShelfIconTests
         Assert.Equal(0, fixture.PendingCount);
         var cached = Assert.IsType<Bitmap>(fixture.Cache[key]);
         Assert.Same(cached, Call(fixture.Surface, "GetIconBitmap", fixture.IconItem(item), 22f));
-        var layout = DesktopBoxForm.GetFileShelfLayout(fixture.Widget);
-        Assert.Equal(new RectangleF(layout.List.X, layout.List.Y, layout.List.Width, layout.RowHeight), Assert.Single(refreshed));
+        Assert.Empty(refreshed);
     });
 
     [Fact]
-    public void PruningRetainsShelfIconsAndDisposesRemovedOrSupersededPaths() => OnSta(() =>
+    public void DesktopPruningReleasesShelfIconsIncludingCurrentFiles() => OnSta(() =>
     {
         using var fixture = new Fixture();
         var reference = fixture.Add("reference.pdf");
@@ -156,9 +155,9 @@ public sealed class FileShelfIconTests
 
         Call(fixture.Surface, "PruneIconCache");
 
-        Assert.True(fixture.Cache.Contains(referenceKey));
-        Assert.True(fixture.Cache.Contains(referenceNeighborKey));
-        Assert.True(fixture.Cache.Contains(currentCopyKey));
+        Assert.False(fixture.Cache.Contains(referenceKey));
+        Assert.False(fixture.Cache.Contains(referenceNeighborKey));
+        Assert.False(fixture.Cache.Contains(currentCopyKey));
         Assert.False(fixture.Cache.Contains(oldCopyKey));
         Assert.False(fixture.Cache.Contains(removedKey));
         Assert.ThrowsAny<Exception>(() => staleCopy.GetPixel(0, 0));
@@ -166,7 +165,7 @@ public sealed class FileShelfIconTests
     });
 
     [Fact]
-    public void InvalidationIgnoresScrolledOutItemsOtherMonitorsAndOldCopyPaths() => OnSta(() =>
+    public void DesktopInvalidationIgnoresAllShelfFilesOnAnyMonitor() => OnSta(() =>
     {
         using var fixture = new Fixture();
         var first = fixture.Add("first.pdf");
@@ -187,11 +186,10 @@ public sealed class FileShelfIconTests
         Call(fixture.Surface, "InvalidateIcon", staleCopyKey);
         Assert.Empty(refreshed);
         Call(fixture.Surface, "InvalidateIcon", fixture.Key(copy));
-        var layout = DesktopBoxForm.GetFileShelfLayout(fixture.Widget);
-        Assert.Equal(new RectangleF(layout.List.X, layout.List.Y, layout.List.Width, layout.RowHeight), Assert.Single(refreshed));
+        Assert.Empty(refreshed);
         fixture.Widget.MonitorId = "another-monitor";
         Call(fixture.Surface, "InvalidateIcon", fixture.Key(copy));
-        Assert.Single(refreshed);
+        Assert.Empty(refreshed);
         Assert.Equal(0, fullRefreshes);
     });
 

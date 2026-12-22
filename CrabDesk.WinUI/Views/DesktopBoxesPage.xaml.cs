@@ -12,6 +12,11 @@ public sealed partial class DesktopBoxesPage : Page
         Loaded += (_, _) => NavigateToSelected(PageSelectorBar.SelectedItem as SelectorBarItem);
     }
 
+    internal void SelectSection(string tag)
+    {
+        PageSelectorBar.SelectedItem = PageSelectorBar.Items.First(item => Equals(item.Tag, tag));
+    }
+
     private void PageSelectorBar_SelectionChanged(
         SelectorBar sender,
         SelectorBarSelectionChangedEventArgs args)

@@ -4,11 +4,10 @@
     "url": "https://download.microsoft.com/download/9f887fdb-93b3-4b8d-8c68-c68c37d991d8/248c8e1c-3dee-4902-b593-3aee3e9f64dc/windowsdesktop-runtime-8.0.30-win-x64.exe",
     "sha256": "8bd710afa5de396c9eb2a3b68d00279b7b9aca372a2443e9acd4f48ffdef3f2d"
   },
-  "windowsAppRuntime": {
-    "version": "8000.921.1539.0",
-    "packageName": "Microsoft.WindowsAppRuntime.1.8",
-    "url": "https://download.microsoft.com/download/712421b4-6f72-47fc-acb8-2ebf030b2260/WindowsAppRuntimeInstall-x64.exe",
-    "sha256": "b8cda840267ab72797f654f801f9a064ab6d9e508cedee3df79f772f104db6d6"
+  "webView2": {
+    "version": "1.3.329.19",
+    "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/4bc20d94-f9f6-4fe1-bc75-0d3a6987e74e/MicrosoftEdgeWebview2Setup.exe",
+    "sha256": "8d44f412d5e751fa5b8c894c4454897f575a9be2872d6a50a50df41bf9639309"
   },
   "visualCppRuntime": {
     "version": "14.50.35719.0",

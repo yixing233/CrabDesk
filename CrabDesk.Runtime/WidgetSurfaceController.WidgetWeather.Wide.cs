@@ -42,6 +42,9 @@ internal abstract partial class WidgetSurfaceController
                 WeatherRectangle(widget, new(first.X, first.Y, last.X + last.Width - first.X, last.Y + last.Height - first.Y)), muted, 12, centered: true);
             return;
         }
+        var start = WeatherRectangle(widget, layout.Hours[0].Time);
+        var end = WeatherRectangle(widget, layout.Hours[^1].Temperature);
+        DrawContentWash(graphics, RectangleF.FromLTRB(start.Left, start.Top - 2, end.Right, end.Bottom + 2), text, 17, 11);
         for (var index = 0; index < hours.Count; index++)
         {
             var hour = hours[index];

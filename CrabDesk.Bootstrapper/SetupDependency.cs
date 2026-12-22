@@ -4,7 +4,7 @@ internal enum SetupDependencyKind
 {
     VisualCppRuntime,
     DotNetDesktopRuntime,
-    WindowsAppRuntime
+    WebView2
 }
 
 internal sealed record SetupDependency(
@@ -15,7 +15,6 @@ internal sealed record SetupDependency(
     string FileName,
     string SilentArguments,
     Version? MinimumVersion = null,
-    int RequiredMajorVersion = 0,
-    string RequiredPackageName = "");
+    int RequiredMajorVersion = 0);
 
 internal sealed record DependencyStatus(SetupDependency Dependency, bool IsInstalled);

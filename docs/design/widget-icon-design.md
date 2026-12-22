@@ -89,7 +89,7 @@
 11 类标识接入添加页、管理页和编辑标题。所有展示使用同一套 SVG 源文件；桌面自绘需要位图时，由这套源文件生成对应尺寸资源。
 
 - 正式源文件：`CrabDesk.Runtime/Assets/WidgetIcons/*.svg`；同目录的 256 像素透明 PNG 由 SVG 渲染生成，供桌面自绘缓存使用。
-- 接入位置：`CrabDesk.WinUI/Views/WidgetsPage.xaml`、`WidgetGalleryItem.cs`、`WidgetPreview`、`WeatherDetailsView`。
+- 组件图标用于 `CrabDesk.WinUI/Views/WidgetsPage.xaml`、`WidgetGalleryItem.cs`、`WidgetPreview` 和 `CrabDesk.Runtime/WeatherDetailsPopup.cs`。
 - 验收：全部组件一一对应；颜色和比例与预览一致；图库首次打开完整展示，图标加载不会阻塞其他卡片。
 
 ### 第三阶段：显示检查

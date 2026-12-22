@@ -45,11 +45,11 @@ CrabDesk 的盒子不是悬浮置顶窗口，而是通过 `DesktopAcrylicHost` �
 用程序自带的干净退出通道，它会走完整的还原流程：
 
 ```powershell
-& "$PWD\CrabDesk.WinUI\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\CrabDesk.WinUI.exe" --exit
+& "$PWD\CrabDesk.Host\bin\Release\net8.0-windows10.0.19041.0\win-x64\CrabDesk.exe" --exit
 ```
 
 `--exit`（等价别名 `--exit-existing`）通过单实例命令通道通知已在运行的实例退出，
-见 `CrabDesk.WinUI/App.xaml.cs` 的 `OnLaunched`。
+见 `CrabDesk.Host/HostCommand.cs` 和 `CrabDesk.Host/Program.cs`。
 
 退出后确认还原干净，再启动新实例：
 
@@ -62,7 +62,7 @@ Test-Path "$env:LOCALAPPDATA\CrabDesk\desktop-visibility.lock"   # 期望 False
 
 ## 2. 不要在实例运行时跑桌面相关测试
 
-`CrabDesk.WinUI.Tests` 里有会操作**真实桌面**的测试，它们创建真实窗口并调用
+`CrabDesk.Runtime.Tests` 里有会操作**真实桌面**的测试，它们创建真实窗口并调用
 `ShowAtDesktop` / `DesktopAcrylicHost`：
 
 - `DesktopAcrylicTests`（含 `AcrylicHostRestoresExternalHideWhileDesktopDisplayIsRequested`
@@ -78,14 +78,14 @@ Test-Path "$env:LOCALAPPDATA\CrabDesk\desktop-visibility.lock"   # 期望 False
 
 ```powershell
 # 1. 先干净停掉实例
-& "...\CrabDesk.WinUI.exe" --exit
+& "...\CrabDesk.exe" --exit
 # 2. 再跑测试
-dotnet test CrabDesk.WinUI.Tests/CrabDesk.WinUI.Tests.csproj -c Release -p:Platform=x64
+dotnet test CrabDesk.Runtime.Tests/CrabDesk.Runtime.Tests.csproj -c Release
 # 3. 测试完再启动
 ```
 
 另外，`Release` 输出目录在实例运行时被锁定，`-c Release` 构建会报
-`MSB3027 / MSB3021 文件被 CrabDesk.WinUI (pid) 锁定`。遇到这个报错，先停实例，
+`MSB3027 / MSB3021 文件被 CrabDesk (pid) 锁定`。遇到这个报错，先停实例，
 不要改用 `Debug` 绕过——它掩盖的是同一个「实例在跑」的前提问题。
 
 ---

@@ -17,7 +17,11 @@ public static class AiClassificationImportPolicy
             BaseUrl = localProfile.BaseUrl,
             ApiKey = localProfile.ApiKey,
             WebSearchEnabled = localProfile.WebSearchEnabled,
-            WebSearchApiKey = localProfile.WebSearchApiKey,
+            WebSearchProvider = localProfile.WebSearchProvider,
+            WebSearchEndpoint = localProfile.WebSearchEndpoint,
+            // Per-provider keys are a local secret: imports never carry them.
+            WebSearchApiKeys = new Dictionary<string, string>(
+                localProfile.WebSearchApiKeys, StringComparer.OrdinalIgnoreCase),
             Model = localProfile.Model,
             CategoryLabels = localProfile.CategoryLabels,
             CustomPrompt = localProfile.CustomPrompt,

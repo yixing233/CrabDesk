@@ -65,7 +65,7 @@ public sealed partial class WidgetsPage : Page
         })) _galleryRefreshQueued = false;
     }
 
-    private void ReloadInstances()
+    internal void ReloadInstances()
     {
         LoadGlobalWidgetAppearance();
         LoadWidgetCenterSettings();

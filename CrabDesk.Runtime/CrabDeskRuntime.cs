@@ -45,9 +45,10 @@ public sealed partial class CrabDeskRuntime : IDisposable
     private readonly IHotkeyService _hotkeyService = new GlobalHotkeyService();
     private readonly IDesktopContextMenuRegistration _desktopContextMenu = new DesktopContextMenuRegistration();
     private IDesktopInputMonitor? _desktopInputMonitor;
+    private DesktopConfirmationDialog? _desktopConfirmation;
     private readonly IOrganizationRuleEngine _organizationRuleEngine = new OrganizationRuleEngine();
     private readonly AiClassificationService _aiClassificationService = new();
-    private readonly TavilySearchService _tavilySearchService = new();
+    private readonly WebSearchService _webSearchService = new();
     private readonly IUpdateService _updateService = new GitHubUpdateService();
     private readonly ShellIconProvider _iconProvider = new();
     private readonly RuntimeTimer _hostTimer;
@@ -135,6 +136,9 @@ public sealed partial class CrabDeskRuntime : IDisposable
     {
         _beginInvoke = beginInvoke;
         AcrylicBlurFactory = acrylicBlurFactory;
+        WidgetTodoDatesRequested += ShowTodoDates;
+        WidgetWeatherDetailsRequested += ShowWeatherDetails;
+        WidgetWeatherLocationsRequested += ShowWeatherLocations;
         UiThreadWatchdog.Start();
         _hostTimer = new RuntimeTimer(
             TimeSpan.FromSeconds(2),
@@ -212,7 +216,9 @@ public sealed partial class CrabDeskRuntime : IDisposable
     public bool IsCheckingForUpdates { get; private set; }
     public bool IsDownloadingUpdate { get; private set; }
     public bool DesktopConnected => _desktopHost.IsAvailable && !IsPaused;
+    internal uint SettingsProcessId { get; set; }
     public bool CanUndoOrganization => _lastOrganizationAssignments is not null;
+    public long WorkspaceRevision => _workspaceRevision;
     public bool IsAiOrganizationRunning => _aiOrganizationGate.IsRunning;
     public IFileOperationService FileOperations => _fileOperations;
     public ShellIconProvider IconProvider => _iconProvider;
@@ -223,6 +229,33 @@ public sealed partial class CrabDeskRuntime : IDisposable
         UpdateConfiguration.CurrentVersion);
     public HotkeyRegistrationStatus GetHotkeyStatus(HotkeyAction action) =>
         _hotkeyStatuses.GetValueOrDefault(action, HotkeyRegistrationStatus.Disabled);
+
+    public void PrewarmDesktopConfirmation()
+    {
+        if (_disposed || _desktopConfirmation is { IsDisposed: false }) return;
+        try { _desktopConfirmation = DesktopConfirmationDialog.Prewarm(IsDarkTheme); }
+        catch (Exception error) { DiagnosticLog.Error("Desktop confirmation prewarm failed", error); }
+    }
+
+    internal Task<bool> ConfirmDesktopAsync(System.Windows.Forms.Form owner, DesktopConfirmationRequest request)
+    {
+        if (_disposed) return Task.FromResult(false);
+        if (DesktopConfirmationHandler is { } handler) return handler(request);
+        try
+        {
+            if (_desktopConfirmation is not { IsDisposed: false } || _desktopConfirmation.DarkTheme != IsDarkTheme)
+            {
+                _desktopConfirmation?.Dispose();
+                _desktopConfirmation = DesktopConfirmationDialog.Prewarm(IsDarkTheme);
+            }
+            return _desktopConfirmation.PresentAsync(owner, request);
+        }
+        catch (Exception error)
+        {
+            DiagnosticLog.Error("Desktop confirmation failed", error);
+            return Task.FromResult(false);
+        }
+    }
 
     public DesktopHostDiagnostics GetDesktopHostDiagnostics()
     {
@@ -366,7 +399,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         _itemProvider.ShowHiddenFiles = State.Settings.ShowHiddenFiles;
         _mappedFolderProvider.ShowHiddenFiles = State.Settings.ShowHiddenFiles;
         State.Settings.AiClassification.ApiKey = AiApiKeyStore.Load(GetAiApiKeyPath());
-        State.Settings.AiClassification.WebSearchApiKey = AiApiKeyStore.Load(GetAiWebSearchApiKeyPath());
+        LoadAiWebSearchKeys();
         LoadWidgetTranslationApiKey();
         MigrateGlobalHoverExpansionSetting();
         SynchronizeBoxStyles();
@@ -438,7 +471,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         {
             _desktopContextMenu.SetEnabled(
                 true,
-                Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.WinUI.exe"));
+                Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.exe"));
         }
         catch
         {
@@ -500,6 +533,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         {
             _ = CheckForUpdatesAsync(false);
         }
+        _floatingFileShelves = new FloatingFileShelves(this, _beginInvoke);
         DiagnosticLog.Info($"Runtime initialization completed paused={IsPaused} monitors={Monitors.Count} items={Items.Count}");
     }
 
@@ -2573,6 +2607,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
     public void SetConfirmDeleteBox(bool enabled)
     {
         State.Settings.ConfirmDeleteBox = enabled;
+        Changed?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
     }
 
@@ -2701,7 +2736,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
     }
 
     public async Task<UpdateDownloadResult> DownloadUpdateAsync(
-        IProgress<UpdateDownloadProgress>? progress = null)
+        IProgress<UpdateDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         if (!await _updateLock.WaitAsync(0))
         {
@@ -2730,10 +2765,12 @@ public sealed partial class CrabDeskRuntime : IDisposable
                 update.LatestVersion,
                 Path.Combine(ConfigDirectory, "Updates"),
                 update.InstallerAssetName);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_updateCancellation.Token, cancellationToken);
             var downloaded = await _updateService.DownloadAsync(
                 request,
                 progress,
-                _updateCancellation.Token);
+                linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
             if (!downloaded.Success)
             {
                 return downloaded with { IsPrerelease = update.IsPrerelease };
@@ -2994,7 +3031,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
 
     public void SetIconLabelFontSize(double value)
     {
-        State.Settings.Appearance.IconLabelFontSize = Math.Clamp(value, 6, 20);
+        State.Settings.Appearance.IconLabelFontSize = value == 0 ? 0 : Math.Clamp(value, 6, 20);
         NotifyWorkspaceChanged(true);
     }
 
@@ -3172,7 +3209,16 @@ public sealed partial class CrabDeskRuntime : IDisposable
         ScheduleSave();
     }
 
-    public string BackupDirectory => GetBackupService().BackupDirectory;
+    public string BackupDirectory
+    {
+        get
+        {
+            var configured = State.Settings.Backup.BackupDirectory;
+            return string.IsNullOrWhiteSpace(configured)
+                ? Path.Combine(ConfigDirectory, "Backups")
+                : Environment.ExpandEnvironmentVariables(configured);
+        }
+    }
 
     public async Task<LayoutBackupInfo> CreateBackupAsync()
     {
@@ -3210,11 +3256,15 @@ public sealed partial class CrabDeskRuntime : IDisposable
     public Task ExportBackupAsync(string path) =>
         GetBackupService().ExportAsync(State, path, CaptureDesktopBackup());
 
-    public async Task RestoreBackupAsync(string path)
+    public async Task RestoreBackupAsync(string path, CancellationToken cancellationToken = default,
+        Action? beforeApply = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var service = GetBackupService();
-        await service.CreateAsync(State, CaptureDesktopBackup());
-        var imported = await service.LoadDocumentAsync(path);
+        await service.CreateAsync(State, CaptureDesktopBackup(), cancellationToken);
+        var imported = await service.LoadDocumentAsync(path, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        beforeApply?.Invoke();
         var previous = State;
         try
         {
@@ -3298,21 +3348,54 @@ public sealed partial class CrabDeskRuntime : IDisposable
         ScheduleSave();
     }
 
-    public void ConfigureAiWebSearch(bool enabled, string apiKey)
+    public void ConfigureAiWebSearch(bool enabled, string apiKey) =>
+        ConfigureAiWebSearch(enabled, State.Settings.AiClassification.WebSearchProvider, apiKey,
+            State.Settings.AiClassification.WebSearchEndpoint);
+
+    /// <summary>
+    /// Stores the key for the selected provider only, so switching providers
+    /// later does not erase keys already entered for other providers.
+    /// </summary>
+    public void ConfigureAiWebSearch(
+        bool enabled,
+        WebSearchProvider provider,
+        string apiKey,
+        string? endpoint = null)
     {
         var settings = State.Settings.AiClassification;
+        var changed = settings.WebSearchEnabled != enabled ||
+                      settings.WebSearchProvider != provider ||
+                      !string.Equals(settings.WebSearchEndpoint, endpoint ?? settings.WebSearchEndpoint,
+                          StringComparison.Ordinal);
         settings.WebSearchEnabled = enabled;
-        settings.WebSearchApiKey = apiKey ?? string.Empty;
+        settings.WebSearchProvider = provider;
+        if (endpoint is not null)
+        {
+            settings.WebSearchEndpoint = endpoint.Trim();
+        }
+
+        var key = apiKey ?? string.Empty;
+        var wire = WebSearchProviderCatalog.ToWire(provider);
+        if (!string.Equals(settings.WebSearchApiKeys.GetValueOrDefault(wire), key, StringComparison.Ordinal))
+        {
+            settings.WebSearchApiKeys[wire] = key;
+            changed = true;
+        }
+
         try
         {
-            AiApiKeyStore.Save(GetAiWebSearchApiKeyPath(), settings.WebSearchApiKey);
+            SaveAiWebSearchKeys();
         }
         catch (Exception exception)
         {
-            DiagnosticLog.Error("Failed to save encrypted AI web search API key", exception);
+            DiagnosticLog.Error("Failed to save encrypted AI web search API keys", exception);
         }
-        Changed?.Invoke(this, EventArgs.Empty);
-        ScheduleSave();
+
+        if (changed)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+            ScheduleSave();
+        }
     }
 
     public Task<IReadOnlyList<string>> GetAiModelsAsync(CancellationToken cancellationToken = default) =>
@@ -3415,7 +3498,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
                 AiClassificationService.MaxItemsPerRequest;
             var completedItems = 0;
             var completedBatches = 0;
-            var remainingWebSearchItems = TavilySearchService.MaxItemsPerRun;
+            var remainingWebSearchItems = WebSearchService.MaxItemsPerRun;
             progress?.Report(new AiClassificationProgress(
                 completedItems,
                 candidates.Length,
@@ -3505,7 +3588,8 @@ public sealed partial class CrabDeskRuntime : IDisposable
                 }
 
                 var webSearchCandidates = settings.WebSearchEnabled &&
-                    !string.IsNullOrWhiteSpace(settings.WebSearchApiKey)
+                    (!WebSearchProviderCatalog.Get(settings.WebSearchProvider).RequiresApiKey ||
+                     !string.IsNullOrWhiteSpace(settings.WebSearchApiKey))
                     ? AiClassificationFallbackPlanner.SelectForWebSearch(
                         batch,
                         result,
@@ -3528,8 +3612,11 @@ public sealed partial class CrabDeskRuntime : IDisposable
                     var webSearchStopwatch = Stopwatch.StartNew();
                     try
                     {
-                        var evidenceItems = await _tavilySearchService.SearchAsync(
-                                settings.WebSearchApiKey,
+                        var evidenceItems = await _webSearchService.SearchAsync(
+                                new WebSearchOptions(
+                                    settings.WebSearchProvider,
+                                    settings.WebSearchApiKey,
+                                    settings.WebSearchEndpoint),
                                 webSearchCandidates,
                                 operationToken)
                             .ConfigureAwait(false);
@@ -3560,7 +3647,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
                     catch (AiWebSearchRequestException exception)
                     {
                         DiagnosticLog.Error(
-                            $"AI web search failed provider=Tavily candidates={webSearchCandidates.Count}",
+                            $"AI web search failed provider={WebSearchProviderCatalog.ToWire(settings.WebSearchProvider)} candidates={webSearchCandidates.Count}",
                             exception);
                         webSearchProgress?.Report(new AiWebSearchProgress(
                             AiWebSearchPhase.Failed,
@@ -3734,7 +3821,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         CancellationToken cancellationToken) =>
         await _aiOrganizationGate.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
 
-    private static IReadOnlyList<string> ParseAiCategoryLabels(string value) => value
+    public static IReadOnlyList<string> ParseAiCategoryLabels(string value) => value
         .Split(['\r', '\n', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Where(label => label.Length > 0)
         .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -3743,6 +3830,53 @@ public sealed partial class CrabDeskRuntime : IDisposable
     private string GetAiApiKeyPath() => Path.Combine(ConfigDirectory, "ai-api-key.dat");
 
     private string GetAiWebSearchApiKeyPath() => Path.Combine(ConfigDirectory, "ai-web-search-key.dat");
+
+    /// <summary>
+    /// Keys live in one DPAPI-protected JSON map. A legacy single-key file is
+    /// migrated into the map under the provider that was selected when it was
+    /// written (Tavily, the previous fixed provider).
+    /// </summary>
+    private void LoadAiWebSearchKeys()
+    {
+        var settings = State.Settings.AiClassification;
+        settings.WebSearchApiKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var stored = AiApiKeyStore.Load(GetAiWebSearchApiKeyPath());
+        if (string.IsNullOrWhiteSpace(stored))
+        {
+            return;
+        }
+
+        try
+        {
+            var parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(stored);
+            if (parsed is not null)
+            {
+                foreach (var (key, value) in parsed)
+                {
+                    if (!string.IsNullOrWhiteSpace(key))
+                    {
+                        settings.WebSearchApiKeys[key] = value ?? string.Empty;
+                    }
+                }
+
+                return;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Legacy plain key file: adopt it for Tavily and rewrite in map form.
+            settings.WebSearchApiKeys[WebSearchProviderCatalog.ToWire(WebSearchProvider.Tavily)] = stored;
+            SaveAiWebSearchKeys();
+        }
+    }
+
+    private void SaveAiWebSearchKeys() =>
+        AiApiKeyStore.Save(
+            GetAiWebSearchApiKeyPath(),
+            System.Text.Json.JsonSerializer.Serialize(
+                State.Settings.AiClassification.WebSearchApiKeys
+                    .Where(pair => !string.IsNullOrEmpty(pair.Value))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value)));
 
     private static string GetAiDiagnosticEndpoint(string? baseUrl)
     {
@@ -4029,6 +4163,18 @@ public sealed partial class CrabDeskRuntime : IDisposable
         ScheduleSave();
     }
 
+    public void ReorderOrganizationRules(IReadOnlyList<Guid> ids)
+    {
+        var rules = State.OrganizationRules.ToDictionary(rule => rule.Id);
+        if (ids.Count != rules.Count || ids.Distinct().Count() != ids.Count || !ids.All(rules.ContainsKey))
+            throw new InvalidOperationException("规则已变化，请刷新后重新排序。");
+        State.OrganizationRules = ids.Select(id => rules[id]).ToList();
+        for (var index = 0; index < ids.Count; index++)
+            State.OrganizationRules[index].Priority = (index + 1) * 10;
+        Changed?.Invoke(this, EventArgs.Empty);
+        ScheduleSave();
+    }
+
     public void MoveOrganizationRule(Guid ruleId, int direction)
     {
         if (!OrganizationRuleOrdering.Move(State.OrganizationRules, ruleId, direction))
@@ -4189,9 +4335,13 @@ public sealed partial class CrabDeskRuntime : IDisposable
         {
             return;
         }
+        _floatingFileShelves?.Dispose();
+        _floatingFileShelves = null;
         _surfaceManager?.DismissWidgetInputs();
         DisposeWidgetCenter();
         _disposed = true;
+        _desktopConfirmation?.Dispose();
+        _desktopConfirmation = null;
         _trayIcon?.Dispose();
         _trayIcon = null;
         DisposeWidgets();
@@ -4246,7 +4396,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         _menuFont.Dispose();
         _aiOrganizationGate.Dispose();
         _aiClassificationService.Dispose();
-        _tavilySearchService.Dispose();
+        _webSearchService.Dispose();
         _iconProvider.ClearCache();
         SaveNowAsync().GetAwaiter().GetResult();
         _saveLock.Dispose();
@@ -4815,6 +4965,10 @@ public sealed partial class CrabDeskRuntime : IDisposable
             {
                 return;
             }
+            // Keep the published snapshot immutable during the background check.
+            // A shortcut can appear without a usable watcher notification.
+            var checkedItems = _allDesktopItems;
+            var checkForAdditions = ShouldRefreshDesktopChanges && !IsPaused;
             var probeStarted = Stopwatch.StartNew();
             var healthSnapshot = await Task.Run(() =>
             {
@@ -4824,8 +4978,11 @@ public sealed partial class CrabDeskRuntime : IDisposable
                     DesktopItemProvider.GetSystemDesktopIconVisibilitySignature();
                 var recycleBinChanged = _iconProvider.RefreshRecycleBinState();
                 var monitors = _monitorService.GetMonitors();
+                var hasAdditions = checkForAdditions && _itemProvider is DesktopItemProvider desktop &&
+                    desktop.HasUnreportedDesktopItems(checkedItems);
                 return (
                     Host: host,
+                    HasAdditions: hasAdditions,
                     SystemIconVisibilitySignature: systemIconVisibilitySignature,
                     RecycleBinChanged: recycleBinChanged,
                     Monitors: monitors,
@@ -4869,11 +5026,16 @@ public sealed partial class CrabDeskRuntime : IDisposable
                 _desktopSystemIconVisibilitySignature,
                 systemIconVisibilitySignature,
                 StringComparison.Ordinal);
-            if (systemIconVisibilityChanged)
+            // A normal watcher refresh may already have replaced this snapshot.
+            var reconcileAdditions = healthSnapshot.HasAdditions && !_disposed && !IsPaused &&
+                ShouldRefreshDesktopChanges && ReferenceEquals(checkedItems, _allDesktopItems);
+            if (systemIconVisibilityChanged || reconcileAdditions)
             {
                 _desktopSystemIconVisibilitySignature = systemIconVisibilitySignature;
-                await RefreshItemsAsync(false);
-                DiagnosticLog.Info("Windows desktop system-icon visibility synchronized.");
+                await RefreshItemsAsync(applyDesktopRules: reconcileAdditions);
+                DiagnosticLog.Info(reconcileAdditions
+                    ? "Desktop health check synchronized new files."
+                    : "Windows desktop system-icon visibility synchronized.");
             }
             var monitors = healthSnapshot.Monitors;
             var topologyChanged = !monitors.Select(monitor =>
@@ -5651,14 +5813,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         await service.CleanupAsync(settings.RetentionDays);
     }
 
-    private IBackupService GetBackupService()
-    {
-        var configured = State.Settings.Backup.BackupDirectory;
-        var directory = string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(Path.GetDirectoryName(_layoutStore.StatePath)!, "Backups")
-            : Environment.ExpandEnvironmentVariables(configured);
-        return new JsonBackupService(directory);
-    }
+    private IBackupService GetBackupService() => new JsonBackupService(BackupDirectory);
 
     private DesktopBackupCapture CaptureDesktopBackup()
     {
@@ -5723,7 +5878,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
         ApplyHotkeys();
         _desktopContextMenu.SetEnabled(
             true,
-            Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.WinUI.exe"));
+            Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "CrabDesk.exe"));
         if (State.Settings.TakeOverDesktop)
         {
             ConfigureDesktopInputMonitor();
@@ -6154,6 +6309,9 @@ public sealed partial class CrabDeskRuntime : IDisposable
         }
     }
 
+    private bool ShouldRefreshDesktopChanges => State.Settings.DesktopBehavior.RefreshAfterRename ||
+        (State.Organization.Enabled && State.Organization.RunOnDesktopChanges);
+
     private async void OnDesktopItemsChanged(object? sender, EventArgs eventArgs)
     {
         if (_disposed)
@@ -6167,7 +6325,7 @@ public sealed partial class CrabDeskRuntime : IDisposable
             $"Desktop change type={(eventArgs as FileSystemEventArgs)?.ChangeType}" +
             $"{(eventArgs is FileSystemEventArgs fe ? $" path={fe.FullPath}" : "")}");
         var realtimeOrganization = State.Organization.Enabled && State.Organization.RunOnDesktopChanges;
-        if (!State.Settings.DesktopBehavior.RefreshAfterRename && !realtimeOrganization)
+        if (!ShouldRefreshDesktopChanges)
         {
             return;
         }

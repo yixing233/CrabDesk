@@ -4,7 +4,7 @@ Builds the current source into a fresh test build directory and (re)starts it.
 
 .DESCRIPTION
 Verification builds used to pile up as one-off artifacts/<name>-build folders.
-This keeps one predictable location for manual testing, stops any CrabDesk
+This keeps one predictable location for manual testing, requires you to close any CrabDesk
 instance already running from that folder, publishes the current source, and
 starts the result.
 
@@ -38,32 +38,25 @@ if (-not $resolvedOutput.StartsWith($workspace, [System.StringComparison]::Ordin
     throw "Build cleanup escaped the workspace: $resolvedOutput"
 }
 
-$exe = Join-Path $resolvedOutput "CrabDesk.WinUI.exe"
+$exe = Join-Path $resolvedOutput "CrabDesk.exe"
 
 # CrabDesk holds a machine-local single-instance mutex, so a second copy only
 # forwards its command line to the first and exits. Any instance still running
 # therefore owns the desktop, keeps serving its own binaries and would swallow
 # this launch, so every instance has to be stopped first.
-Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue | ForEach-Object {
-    $running = $null
-    try { $running = $_.Path } catch { }
-    Write-Host "Stopping CrabDesk PID $($_.Id) ($running)"
-    $_.CloseMainWindow() | Out-Null
-    if (-not $_.WaitForExit(5000)) { $_.Kill(); $_.WaitForExit(5000) | Out-Null }
-}
-# Give the desktop takeover a moment to release the Explorer hand-off.
-Start-Sleep -Milliseconds 500
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
+& (Join-Path $PSScriptRoot "build-settings.ps1") -Configuration $Configuration
 
 if (Test-Path -LiteralPath $resolvedOutput) {
     Remove-Item -LiteralPath $resolvedOutput -Recurse -Force
 }
 
 Write-Host "Publishing $Configuration/$Runtime to $output"
-dotnet publish (Join-Path $root "CrabDesk.WinUI\CrabDesk.WinUI.csproj") `
+dotnet publish (Join-Path $root "CrabDesk.Host\CrabDesk.Host.csproj") `
     -c $Configuration `
     -r $Runtime `
     --self-contained false `
-    -p:WindowsAppSDKSelfContained=false `
     -o $resolvedOutput
 if ($LASTEXITCODE -ne 0) {
     throw "Publish failed with exit code $LASTEXITCODE."
@@ -80,7 +73,7 @@ if ($NoLaunch) { return }
 
 Start-Process -FilePath $exe -ArgumentList $Arguments
 Start-Sleep -Seconds 3
-$started = Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue |
+$started = Get-Process -Name CrabDesk -ErrorAction SilentlyContinue |
     Where-Object { try { $_.Path -ieq $exe } catch { $false } }
 if (-not $started) {
     throw "CrabDesk did not stay running after launch."

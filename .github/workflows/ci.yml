@@ -31,6 +31,22 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+          cache: npm
+          cache-dependency-path: CrabDesk.Settings/package-lock.json
+      - name: Build and test settings
+        shell: pwsh
+        env:
+          NPM_CONFIG_REPLACE_REGISTRY_HOST: always
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup override set 1.98.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build\build-settings.ps1 -Test
+
       - name: Restore
         shell: pwsh
         run: dotnet restore CrabDesk.sln
@@ -42,10 +58,11 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          # CrabDesk.WinUI.Tests crashes its test host on headless CI runners
-          # (WinUI test host hang); they run locally instead. See docs/RELEASING.md.
           dotnet test CrabDesk.Tests -c Release --no-build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet test CrabDesk.Bootstrapper.Tests -c Release --no-build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet test CrabDesk.Runtime.Tests -c Release --no-restore --filter "FullyQualifiedName~HostCommandTests|FullyQualifiedName~SettingsWorkspaceTests|FullyQualifiedName~FileShelfTransitionTests|FullyQualifiedName~DesktopShortcutRefreshTests"
 
       - name: Verify release policy
         shell: pwsh

@@ -145,10 +145,10 @@ internal abstract partial class WidgetSurfaceController
         WidgetText(graphics, $"{widget.TargetLanguage} ▾", new(layout.Language.X + 22, layout.Language.Y, Math.Max(0, layout.Language.Width - 22), layout.Language.Height), text, 11);
         foreach (var field in new[] { layout.Source, layout.Result })
         {
-            using var path = RoundedRectangle(field, (float)Math.Min(8, WidgetCornerRadius));
+            using var path = RoundedRectangle(field, (float)Math.Min(10, WidgetCornerRadius));
             var tone = ContentTone(field == layout.Source ? "content-source" : "content-translation", text);
             using var fill = new SolidBrush(TranslationContentBackground(text, field == layout.Result));
-            using var border = new Pen(Color.FromArgb(85, tone), 1);
+            using var border = new Pen(Color.FromArgb(48, tone), 1);
             graphics.FillPath(fill, path); graphics.DrawPath(border, path);
         }
         DesktopWidgetTextVisual Visual(bool result)

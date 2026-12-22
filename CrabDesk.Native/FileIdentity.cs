@@ -6,7 +6,6 @@ namespace CrabDesk.Native;
 
 internal static class FileIdentity
 {
-    private const uint GenericRead = 0x80000000;
     private const uint FileShareRead = 0x00000001;
     private const uint FileShareWrite = 0x00000002;
     private const uint FileShareDelete = 0x00000004;
@@ -17,7 +16,9 @@ internal static class FileIdentity
     {
         using var handle = CreateFile(
             path,
-            GenericRead,
+            // Query metadata only. Installers can deny shared data reads while
+            // creating a shortcut without preventing a file ID query.
+            0,
             FileShareRead | FileShareWrite | FileShareDelete,
             IntPtr.Zero,
             OpenExisting,

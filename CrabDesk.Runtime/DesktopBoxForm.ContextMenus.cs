@@ -290,15 +290,10 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             return false;
         }
-        var handler = _runtime.DesktopConfirmationHandler;
-        if (handler is null)
-        {
-            return DesktopConfirmationDialog.Show(this, _runtime.IsDarkTheme, title, message, primaryText);
-        }
         _confirmationInProgress = true;
         try
         {
-            return await handler(new DesktopConfirmationRequest(Handle, title, message, primaryText));
+            return await _runtime.ConfirmDesktopAsync(this, new(Handle, title, message, primaryText));
         }
         finally
         {

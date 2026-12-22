@@ -1,9 +1,11 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [int]$VisualDelaySeconds = 0
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
@@ -66,8 +68,8 @@ try {
     do {
         Start-Sleep -Milliseconds 250
         $process.Refresh()
-    } while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $windowDeadline)
-    if ($process.MainWindowHandle -eq [IntPtr]::Zero) {
+    } while (-not (Get-CrabDeskSettingsWindow $process) -and [DateTime]::UtcNow -lt $windowDeadline)
+    if (-not (Get-CrabDeskSettingsWindow $process)) {
         throw "The mapped folder settings page could not be opened."
     }
     if ($VisualDelaySeconds -gt 0) {
@@ -107,7 +109,7 @@ try {
 }
 finally {
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     if ($null -eq $previousDataDirectory) {
         Remove-Item Env:\CRABDESK_DATA_DIR -ErrorAction SilentlyContinue

@@ -29,7 +29,7 @@ internal sealed class WidgetCenterPicker : Forms.Control
     internal static IReadOnlyList<WidgetCenterPickerItem> GetItems(IEnumerable<DesktopWidget> widgets)
     {
         var existing = widgets.ToArray();
-        return Enum.GetValues<DesktopWidgetKind>().Select(kind =>
+        return Enum.GetValues<DesktopWidgetKind>().Where(kind => kind != DesktopWidgetKind.FileShelf).Select(kind =>
         {
             var widget = existing.FirstOrDefault(item => item.Kind == kind);
             return new WidgetCenterPickerItem(kind, widget, widget is null ? WidgetCenterPickerStatus.NotAdded :

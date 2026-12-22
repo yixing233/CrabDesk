@@ -11,9 +11,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.Tests", "CrabDesk.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.Runtime", "CrabDesk.Runtime\CrabDesk.Runtime.csproj", "{38D405A2-5993-4AAD-A963-A6488565E8AA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.WinUI", "CrabDesk.WinUI\CrabDesk.WinUI.csproj", "{32369D54-7D29-44CB-83BD-580A241E034D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.Host", "CrabDesk.Host\CrabDesk.Host.csproj", "{32369D54-7D29-44CB-83BD-580A241E034D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.WinUI.Tests", "CrabDesk.WinUI.Tests\CrabDesk.WinUI.Tests.csproj", "{CC722987-689F-48C3-BA5B-45190B1C2176}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.Runtime.Tests", "CrabDesk.Runtime.Tests\CrabDesk.Runtime.Tests.csproj", "{CC722987-689F-48C3-BA5B-45190B1C2176}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrabDesk.Bootstrapper.Tests", "CrabDesk.Bootstrapper.Tests\CrabDesk.Bootstrapper.Tests.csproj", "{0E493BC9-2B9B-4D9A-A53D-75C4BF2D16DD}"
 EndProject
@@ -44,10 +44,10 @@ Global
 		{38D405A2-5993-4AAD-A963-A6488565E8AA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{38D405A2-5993-4AAD-A963-A6488565E8AA}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{38D405A2-5993-4AAD-A963-A6488565E8AA}.Release|Any CPU.Build.0 = Release|Any CPU
-		{32369D54-7D29-44CB-83BD-580A241E034D}.Debug|Any CPU.ActiveCfg = Debug|x64
-		{32369D54-7D29-44CB-83BD-580A241E034D}.Debug|Any CPU.Build.0 = Debug|x64
-		{32369D54-7D29-44CB-83BD-580A241E034D}.Release|Any CPU.ActiveCfg = Release|x64
-		{32369D54-7D29-44CB-83BD-580A241E034D}.Release|Any CPU.Build.0 = Release|x64
+		{32369D54-7D29-44CB-83BD-580A241E034D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{32369D54-7D29-44CB-83BD-580A241E034D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{32369D54-7D29-44CB-83BD-580A241E034D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{32369D54-7D29-44CB-83BD-580A241E034D}.Release|Any CPU.Build.0 = Release|Any CPU
 		{CC722987-689F-48C3-BA5B-45190B1C2176}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{CC722987-689F-48C3-BA5B-45190B1C2176}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{CC722987-689F-48C3-BA5B-45190B1C2176}.Release|Any CPU.ActiveCfg = Release|Any CPU

@@ -1,8 +1,10 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe"
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe"
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
@@ -43,7 +45,7 @@ try {
     if ($process.HasExited) {
         throw "CrabDesk exited instead of starting in the tray."
     }
-    if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+    if (Get-CrabDeskSettingsWindow $process) {
         throw "Launch-to-tray created a visible settings window."
     }
     Write-Host "Launch-to-tray started CrabDesk without a settings window."
@@ -56,8 +58,8 @@ try {
     do {
         Start-Sleep -Milliseconds 250
         $process.Refresh()
-    } while ($process.MainWindowHandle -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
-    if ($process.MainWindowHandle -eq [IntPtr]::Zero) {
+    } while (-not (Get-CrabDeskSettingsWindow $process) -and [DateTime]::UtcNow -lt $deadline)
+    if (-not (Get-CrabDeskSettingsWindow $process)) {
         throw "A second launch did not open settings from the tray instance."
     }
     Write-Host "A second launch opened settings from the tray instance."
@@ -72,7 +74,7 @@ try {
 }
 finally {
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     if ($null -eq $previousDataDirectory) {
         Remove-Item Env:\CRABDESK_DATA_DIR -ErrorAction SilentlyContinue

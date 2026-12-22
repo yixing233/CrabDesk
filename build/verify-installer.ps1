@@ -4,6 +4,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $setup = if ([System.IO.Path]::IsPathRooted($SetupExecutable)) {
     [System.IO.Path]::GetFullPath($SetupExecutable)
 }
@@ -12,9 +14,6 @@ else {
 }
 if (-not (Test-Path -LiteralPath $setup)) {
     throw "CrabDesk setup executable not found: $setup"
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before verifying the installer."
 }
 
 $uninstallKeys = @(
@@ -93,7 +92,8 @@ $staleRuntimeFiles = @(
     "clrcompression.dll", "clretwrc.dll", "clrgc.dll", "clrjit.dll", "coreclr.dll",
     "createdump.exe", "hostfxr.dll", "hostpolicy.dll", "Microsoft.WindowsAppRuntime.dll",
     "mscordaccore.dll", "mscordaccore_amd64_8_0_28_x64.dll", "mscordbi.dll",
-    "mscorrc.dll", "mscorlib.dll", "netstandard.dll", "System.Private.CoreLib.dll"
+    "mscorrc.dll", "mscorlib.dll", "netstandard.dll", "System.Private.CoreLib.dll",
+    "CrabDesk.WinUI.exe", "CrabDesk.WinUI.pri", "App.xbf", "MainWindow.xbf"
 )
 [System.IO.Directory]::CreateDirectory($installDirectory) | Out-Null
 foreach ($staleFile in $staleRuntimeFiles) {
@@ -109,8 +109,8 @@ try {
         throw "CrabDesk setup exited with code $($installer.ExitCode). See $setupLog"
     }
 
-    $installedApp = Join-Path $installDirectory "CrabDesk.WinUI.exe"
-    foreach ($required in $installedApp, (Join-Path $installDirectory "LICENSE"), (Join-Path $installDirectory "PRIVACY.md"), $uninstaller) {
+    $installedApp = Join-Path $installDirectory "CrabDesk.exe"
+    foreach ($required in $installedApp, (Join-Path $installDirectory "settings\CrabDesk.Settings.exe"), (Join-Path $installDirectory "LICENSE"), (Join-Path $installDirectory "PRIVACY.md"), $uninstaller) {
         if (-not (Test-Path -LiteralPath $required)) {
             throw "Installed file is missing: $required"
         }
@@ -122,7 +122,7 @@ try {
     }
     $productVersion = (Get-Item -LiteralPath $installedApp).VersionInfo.ProductVersion
     if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
-        $projectPath = Join-Path $PSScriptRoot "..\CrabDesk.WinUI\CrabDesk.WinUI.csproj"
+        $projectPath = Join-Path $PSScriptRoot "..\CrabDesk.Host\CrabDesk.Host.csproj"
         [xml]$project = Get-Content -LiteralPath $projectPath -Raw -Encoding UTF8
         $ExpectedVersion = [string]@($project.Project.PropertyGroup.Version | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })[0]
     }
@@ -186,7 +186,7 @@ try {
 }
 finally {
     if ($appProcess -and -not $appProcess.HasExited) {
-        Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $appProcess
     }
     if (Test-Path -LiteralPath $uninstaller) {
         $resolvedInstall = [System.IO.Path]::GetFullPath($installDirectory)

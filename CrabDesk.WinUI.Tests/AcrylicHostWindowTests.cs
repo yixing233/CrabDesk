@@ -471,12 +471,12 @@ public sealed class AcrylicHostWindowTests
             Assert.Equal(WsExTopmost, GetWindowLongPtr(center.Handle, GwlExStyle) & WsExTopmost);
             Assert.True(IsAbove(center.Handle, popup.Handle));
 
-            CrabDesk.WinUI.Windows.TodoDatesWindow.SetPopupTopmost(popup.Handle, true);
+            TodoDatesPopup.SetPopupTopmost(popup.Handle, true);
             Assert.True(IsAbove(popup.Handle, center.Handle));
             Assert.Equal(WsExTopmost, GetWindowLongPtr(popup.Handle, GwlExStyle) & WsExTopmost);
 
             popup.Hide();
-            CrabDesk.WinUI.Windows.TodoDatesWindow.SetPopupTopmost(popup.Handle, false);
+            TodoDatesPopup.SetPopupTopmost(popup.Handle, false);
             Assert.Equal(IntPtr.Zero, GetWindowLongPtr(popup.Handle, GwlExStyle) & WsExTopmost);
             Assert.Equal(WsExTopmost, GetWindowLongPtr(center.Handle, GwlExStyle) & WsExTopmost);
         });

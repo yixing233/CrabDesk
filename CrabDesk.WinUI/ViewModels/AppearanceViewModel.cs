@@ -119,7 +119,7 @@ public partial class AppearanceViewModel : ObservableObject
         get
         {
             var appearance = _service.State.Settings.Appearance;
-            return !string.IsNullOrWhiteSpace(appearance.IconLabelFontFamily) || appearance.IconLabelFontSize > 0;
+            return !string.IsNullOrWhiteSpace(appearance.IconLabelFontFamily) && appearance.IconLabelFontSize > 0;
         }
         set
         {

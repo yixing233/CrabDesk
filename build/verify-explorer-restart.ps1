@@ -1,18 +1,17 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [switch]$ConfirmExplorerRestart
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
 }
 if (-not $ConfirmExplorerRestart) {
     throw "Explorer restart is disruptive. Re-run with -ConfirmExplorerRestart to execute this test."
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before verifying Explorer restart recovery."
 }
 
 $source = @'
@@ -125,7 +124,7 @@ finally {
         Start-Process explorer.exe
     }
     if (-not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     Start-Sleep -Seconds 4
     if ($null -eq $previousDataDirectory) {

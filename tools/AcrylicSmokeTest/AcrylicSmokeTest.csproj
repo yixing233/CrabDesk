@@ -8,8 +8,14 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(CompareWin2D)' == 'true'">
+    <DefineConstants>$(DefineConstants);COMPARE_WIN2D</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CompareWin2D)' == 'true'">
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Win2DBlurReference.cs" Condition="'$(CompareWin2D)' != 'true'" />
     <ProjectReference Include="../../CrabDesk.Runtime/CrabDesk.Runtime.csproj" />
   </ItemGroup>
 </Project>

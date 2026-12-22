@@ -863,7 +863,7 @@ internal sealed class InstallerWindow
                     _state.CurrentAction = $"正在静默安装 {dep.DisplayName}...";
                     _state.SubAction = "可能出现系统权限确认，请稍候...";
 
-                    var exitCode = RunInstallerProcess(depPath, dep.SilentArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), dep.Kind != SetupDependencyKind.WindowsAppRuntime);
+                    var exitCode = RunInstallerProcess(depPath, dep.SilentArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), dep.Kind != SetupDependencyKind.WebView2);
                     if (!SetupPolicy.IsSuccessfulInstallerExitCode(exitCode))
                     {
                         throw new InvalidOperationException($"{dep.DisplayName} 安装失败，退出代码：{exitCode}。");
@@ -968,7 +968,7 @@ internal sealed class InstallerWindow
 
     private void TryLaunchInstalledApp()
     {
-        var exePath = Path.Combine(_state.InstallPath, "CrabDesk.WinUI.exe");
+        var exePath = Path.Combine(_state.InstallPath, "CrabDesk.exe");
         if (File.Exists(exePath))
         {
             Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });

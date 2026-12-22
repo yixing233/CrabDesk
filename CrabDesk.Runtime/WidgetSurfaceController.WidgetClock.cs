@@ -16,8 +16,8 @@ internal abstract partial class WidgetSurfaceController
         var face = new LayoutRect(body.X + local.X, body.Y + local.Y, local.Width, local.Height);
         var circle = new RectangleF((float)face.X, (float)face.Y, (float)face.Width, (float)face.Height);
         var solid = IsWidgetSolid(widget);
-        var dialColor = solid && background is { } card
-            ? Mix(card, text, .06)
+        var dialColor = background is { } card
+            ? Mix(card, text, solid ? .06 : .09)
             : text.GetBrightness() > .5f ? Color.FromArgb(26, 26, 26) : Color.FromArgb(250, 250, 250);
         var handColor = solid ? accent ?? ContentTone("content-cpu", text) : Color.FromArgb(230, text);
         using var fill = new SolidBrush(dialColor);
@@ -28,12 +28,14 @@ internal abstract partial class WidgetSurfaceController
             var point = WidgetClockPresentation.PointOnFace(face, degrees, fraction);
             return new((float)point.X, (float)point.Y);
         }
+        using var hourTick = new Pen(Color.FromArgb(solid ? 220 : 192, solid ? handColor : text), 1.7f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var minuteTick = new Pen(Color.FromArgb(55, text), .8f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round };
         for (var tick = 0; tick < 60; tick++)
         {
             var major = tick % 5 == 0;
-            using var pen = new Pen(Color.FromArgb(major ? solid ? 220 : 150 : 65, major && solid ? handColor : text), major ? 1.5f : .8f)
-                { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            graphics.DrawLine(pen, Point(tick * 6, major ? .79 : .85), Point(tick * 6, .9));
+            graphics.DrawLine(major ? hourTick : minuteTick, Point(tick * 6, major ? .79 : .865), Point(tick * 6, .9));
         }
         var labelSize = (float)Math.Clamp(face.Width * .085, 8, 12);
         var boxSize = (float)(face.Width * .2);
@@ -51,7 +53,7 @@ internal abstract partial class WidgetSurfaceController
         graphics.DrawLine(minutePen, center, Point(hands.Minute, .72));
         if (widget.ShowSeconds)
         {
-            using var secondPen = new Pen(solid ? ContentTone("content-muted", text) : Color.FromArgb(160, text), 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var secondPen = new Pen(ContentTone("content-muted", text), 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             graphics.DrawLine(secondPen, Point(hands.Second, -.17), Point(hands.Second, .82));
         }
         var pivot = (float)Math.Clamp(face.Width * .024, 2.2, 3.5);

@@ -302,7 +302,7 @@ internal abstract partial class WidgetSurfaceController
         }
         TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.Plus, layout.Add, accent, 14);
         var bounds = WidgetRectangle(widget);
-        var status = $"· {widget.Tasks.Count(task => !task.IsCompleted)}";
+        var status = widget.Tasks.Count(task => !task.IsCompleted).ToString();
         var headerLeft = bounds.X + 12;
         var headerWidth = layout.Add.Left - headerLeft - 12;
         using var headerFormat = new StringFormat(StringFormat.GenericTypographic)
@@ -354,10 +354,18 @@ internal abstract partial class WidgetSurfaceController
                 WidgetText(graphics, $"已完成 · {widget.Tasks.Count(value => value.IsCompleted)}", new(slot.X + 28, slot.Y + 2, slot.Width - 36, 24), muted, 11);
                 continue;
             }
-            var check = new RectangleF(slot.X + 3.5f, slot.Y + 6, 18, 18);
-            TablerRuntimeIcons.Draw(graphics, task?.IsCompleted == true
-                ? TablerRuntimeIcon.SquareCheck : TablerRuntimeIcon.Square, check,
-                task?.IsCompleted == true ? accent : muted, 18);
+            var check = new RectangleF(slot.X + 5, slot.Y + 7.5f, 15, 15);
+            if (task?.IsCompleted == true)
+            {
+                using var fill = new SolidBrush(accent);
+                graphics.FillEllipse(fill, check);
+                TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.Check, check, ResolveAutoTextColor(accent), 12);
+            }
+            else
+            {
+                using var outline = new Pen(accent, 1.4f);
+                graphics.DrawEllipse(outline, check);
+            }
             var actionsVisible = task is not null && hovered && !editing;
             var key = (widget.Id, task?.Id ?? Guid.Empty);
             if (!_todoTextVisuals.TryGetValue(key, out var visual)) _todoTextVisuals[key] = visual = new();

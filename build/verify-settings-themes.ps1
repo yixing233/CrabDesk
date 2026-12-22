@@ -1,18 +1,17 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [string]$OutputDirectory = ""
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
 }
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before capturing settings themes."
-}
 
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("CrabDesk.WinUIThemeTest." + [Guid]::NewGuid().ToString("N"))
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("CrabDesk.TauriThemeTest." + [Guid]::NewGuid().ToString("N"))
 $dataDirectory = Join-Path $testRoot "data"
 $captureDirectory = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     Join-Path $testRoot "captures"
@@ -62,7 +61,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class CrabDeskWinUICapture {
+public static class CrabDeskTauriCapture {
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
     [DllImport("dwmapi.dll")]
@@ -73,8 +72,8 @@ public static class CrabDeskWinUICapture {
 '@
 
 function Save-WindowCapture([IntPtr]$Handle, [string]$Path) {
-    $bounds = New-Object CrabDeskWinUICapture+RECT
-    [void][CrabDeskWinUICapture]::DwmGetWindowAttribute(
+    $bounds = New-Object CrabDeskTauriCapture+RECT
+    [void][CrabDeskTauriCapture]::DwmGetWindowAttribute(
         $Handle,
         9,
         [ref]$bounds,
@@ -82,13 +81,13 @@ function Save-WindowCapture([IntPtr]$Handle, [string]$Path) {
     $width = $bounds.Right - $bounds.Left
     $height = $bounds.Bottom - $bounds.Top
     if ($width -lt 760 -or $height -lt 520) {
-        throw "WinUI capture is below the minimum viewport: ${width}x${height}"
+        throw "Tauri capture is below the minimum viewport: ${width}x${height}"
     }
     $bitmap = [System.Drawing.Bitmap]::new($width, $height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $hdc = $graphics.GetHdc()
     try {
-        if (-not [CrabDeskWinUICapture]::PrintWindow($Handle, $hdc, 2)) {
+        if (-not [CrabDeskTauriCapture]::PrintWindow($Handle, $hdc, 2)) {
             throw "PrintWindow failed for $Path"
         }
     }
@@ -105,7 +104,7 @@ function Save-WindowCapture([IntPtr]$Handle, [string]$Path) {
             }
         }
         if ($colors.Count -lt 8) {
-            throw "WinUI capture appears blank: $Path"
+            throw "Tauri capture appears blank: $Path"
         }
     }
     finally {
@@ -115,32 +114,28 @@ function Save-WindowCapture([IntPtr]$Handle, [string]$Path) {
 
 $previousDataDirectory = $env:CRABDESK_DATA_DIR
 $env:CRABDESK_DATA_DIR = $dataDirectory
-$pages = @("general", "hotkeys", "backup", "organization", "appearance", "boxes", "diagnostics", "about")
+$pages = @("general", "hotkeys", "backup", "organization", "appearance", "boxes", "widgets", "ai", "about")
 $themes = @("System", "Light", "Dark")
 $manifest = @()
 try {
     foreach ($theme in $themes) {
         foreach ($page in $pages) {
-            $process = Start-Process -FilePath $exe -ArgumentList @(
-                "--show-settings",
-                "--validation-page", $page,
-                "--validation-theme", $theme,
-                "--validation-width", "1040",
-                "--validation-height", "720",
-                "--validation-scale", "1") -PassThru
+            $config.Settings.ThemeMode = [array]::IndexOf($themes, $theme)
+            $config | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $dataDirectory "config.json") -Encoding UTF8
+            $process = Start-Process -FilePath $exe -ArgumentList @("--show-settings", $page) -PassThru
             try {
                 $deadline = [DateTime]::UtcNow.AddSeconds(20)
                 do {
                     Start-Sleep -Milliseconds 100
-                    $process.Refresh()
-                } while (($process.MainWindowHandle -eq 0 -or -not $process.Responding) -and
+                    $settings = Get-CrabDeskSettingsWindow $process
+                } while ((-not $settings -or -not $settings.Responding) -and
                          -not $process.HasExited -and [DateTime]::UtcNow -lt $deadline)
-                if ($process.HasExited -or $process.MainWindowHandle -eq 0 -or -not $process.Responding) {
-                    throw "WinUI page '$page' did not become responsive for theme '$theme'."
+                if ($process.HasExited -or -not $settings -or -not $settings.Responding) {
+                    throw "Tauri page '$page' did not become responsive for theme '$theme'."
                 }
                 Start-Sleep -Milliseconds 700
                 $path = Join-Path $captureDirectory "$theme-$page.png"
-                Save-WindowCapture $process.MainWindowHandle $path
+                Save-WindowCapture $settings.MainWindowHandle $path
                 $manifest += [pscustomobject]@{ Theme = $theme; Page = $page; Path = $path }
             }
             finally {
@@ -150,14 +145,14 @@ try {
                     [void]$process.WaitForExit(5000)
                 }
                 if (-not $process.HasExited) {
-                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    Stop-CrabDeskValidationHost $process
                 }
                 Start-Sleep -Milliseconds 300
             }
         }
     }
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $captureDirectory "manifest.json") -Encoding UTF8
-    Write-Host "Captured and validated $($manifest.Count) WinUI settings screenshots in $captureDirectory"
+    Write-Host "Captured and validated $($manifest.Count) Tauri settings screenshots in $captureDirectory"
 }
 finally {
     if ($null -eq $previousDataDirectory) {
@@ -173,4 +168,4 @@ finally {
     }
 }
 
-Write-Host "WinUI settings theme verification passed."
+Write-Host "Tauri settings theme verification passed."

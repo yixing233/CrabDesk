@@ -25,11 +25,12 @@ internal abstract partial class WidgetSurfaceController
             var metric = rows[index]; var cell = MonitorRectangle(widget, WidgetMonitorPresentation.PerformanceCell(body, index));
             var asset = WidgetContentVisuals.PerformanceAsset(index);
             var tone = ContentTone(asset, text);
-            DrawContentWash(graphics, new(cell.X - 4, cell.Y - 2, cell.Width + 8, cell.Height - 2),
-                text, WidgetContentVisuals.MetricRowOpacity);
+            if (wide)
+                DrawContentWash(graphics, new(cell.X - 4, cell.Y - 2, cell.Width + 8, cell.Height - 2),
+                    tone, 22, 9);
             DrawContentIcon(graphics, asset, new(cell.X, cell.Y, 20, 20));
             WidgetText(graphics, metric.Label, new(cell.X + 26, cell.Y, cell.Width - 78, 20), muted, 12);
-            WidgetText(graphics, metric.Value, new(cell.Right - 52, cell.Y, 52, 20), text, 13.5f, bold: true, centered: true);
+            WidgetText(graphics, metric.Value, new(cell.Right - 52, cell.Y, 52, 20), text, 13.5f, bold: true, rightAligned: true);
             // Temperature sits on the label row, right after the metric name.
             // Keeping it there leaves the value column for the percentage alone
             // and stops it floating between the number and the model name.
@@ -77,8 +78,9 @@ internal abstract partial class WidgetSurfaceController
         {
             var bounds = MonitorRectangle(widget, rect);
             var asset = icon == TablerRuntimeIcon.ArrowUpToLine ? "content-upload" : "content-download";
-            DrawContentWash(graphics, RectangleF.Inflate(bounds, 3, 2), text, WidgetContentVisuals.MetricRowOpacity);
-            TablerRuntimeIcons.Draw(graphics, icon, new(bounds.X, bounds.Y + (bounds.Height - 16) / 2, 16, 16), ContentTone(asset, text), 16);
+            var tone = ContentTone(asset, text);
+            DrawContentWash(graphics, RectangleF.Inflate(bounds, 3, 2), tone, 25, 9);
+            TablerRuntimeIcons.Draw(graphics, icon, new(bounds.X, bounds.Y + (bounds.Height - 16) / 2, 16, 16), tone, 16);
             DrawSpeedValue(graphics, bytes, new(bounds.X + 22, bounds.Y, bounds.Width - 22, bounds.Height), text, 21);
         }
         Speed(layout.Download, TablerRuntimeIcon.ArrowDownToLine, snapshot?.DownloadBytesPerSecond);

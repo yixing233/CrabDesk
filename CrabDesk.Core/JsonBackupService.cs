@@ -314,7 +314,7 @@ public sealed class JsonBackupService : IBackupService
             desktopCapture?.DesktopPreviewIncludesBoxes ?? false);
     }
 
-    private static string GetPreviewPath(string backupPath) =>
+    public static string GetPreviewPath(string backupPath) =>
         System.IO.Path.Combine(
             System.IO.Path.GetDirectoryName(backupPath)!,
             System.IO.Path.GetFileNameWithoutExtension(backupPath) + ".preview.png");

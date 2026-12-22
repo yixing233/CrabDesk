@@ -1,5 +1,3 @@
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CrabDesk.Native;
 using Microsoft.UI.Dispatching;
@@ -17,7 +15,6 @@ namespace CrabDesk.WinUI.Services;
 /// </summary>
 public sealed class DesktopItemIconSourceFactory
 {
-    private const int IconPixelSize = 48;
     private readonly DispatcherQueue _dispatcherQueue;
     private readonly ShellIconProvider _iconProvider;
 
@@ -37,7 +34,7 @@ public sealed class DesktopItemIconSourceFactory
         }
 
         var png = await Task.Run(
-                () => LoadPng(parsingName, cancellationToken),
+                () => CrabDesk.Runtime.SettingsIcons.LoadPng(_iconProvider, parsingName, cancellationToken),
                 cancellationToken)
             .ConfigureAwait(false);
         if (png is null || png.Length == 0)
@@ -93,46 +90,5 @@ public sealed class DesktopItemIconSourceFactory
         var image = new BitmapImage();
         await image.SetSourceAsync(stream);
         return image;
-    }
-
-    private byte[]? LoadPng(string parsingName, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            var icon = _iconProvider.GetIcon(parsingName, IconPixelSize) ??
-                ShellIconProvider.GetGenericFileIcon();
-            if (icon is null)
-            {
-                return null;
-            }
-
-            // The runtime cache owns the source bitmap and can evict it while
-            // other desktop components are resolving icons. Encode a private
-            // copy so the WinUI workbench never reads a disposed cache entry.
-            using var copy = new Bitmap(icon);
-            using var output = new MemoryStream();
-            copy.Save(output, ImageFormat.Png);
-            cancellationToken.ThrowIfCancellationRequested();
-            return output.ToArray();
-        }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            return null;
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            // Shell extensions can fail while Explorer is rebuilding. A
-            // missing workbench icon must never interrupt classification.
-            return null;
-        }
     }
 }

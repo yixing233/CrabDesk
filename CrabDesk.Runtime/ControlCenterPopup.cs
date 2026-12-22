@@ -16,6 +16,9 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
     private readonly bool _detailCard, _dark;
     private readonly Wpf.Style _buttonStyle;
     protected readonly WpfControls.Grid Body = new();
+    protected readonly WpfControls.TextBlock HeaderTitle;
+    protected readonly WpfControls.Button HeaderClose;
+    protected readonly WpfControls.StackPanel HeaderActions = new() { Orientation = WpfControls.Orientation.Horizontal };
     protected readonly WpfControls.StackPanel Footer = new();
     protected readonly Media.Brush ForegroundInk, SecondaryInk, AccentInk, RowInk, HoverInk, TrackInk;
     private readonly WpfControls.TextBlock _status;
@@ -25,7 +28,7 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
 
     protected ControlCenterPopup(string title, bool dark, Color accent, double scale, int width, int height,
         TablerRuntimeIcon? titleIcon = null, bool detailCard = false, bool animationsEnabled = true, Color? background = null,
-        PopupSkeletonLayout? skeleton = null)
+        PopupSkeletonLayout? skeleton = null, bool liveColors = false)
     {
         _detailCard = detailCard;
         _dark = dark;
@@ -42,6 +45,15 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
         RowInk = SurfaceInk(dark, 12);
         HoverInk = SurfaceInk(dark, 24);
         TrackInk = SurfaceInk(dark, 44);
+        if (liveColors)
+        {
+            ForegroundInk = ForegroundInk.Clone();
+            SecondaryInk = SecondaryInk.Clone();
+            AccentInk = AccentInk.Clone();
+            RowInk = RowInk.Clone();
+            HoverInk = HoverInk.Clone();
+            TrackInk = TrackInk.Clone();
+        }
         _buttonStyle = (Wpf.Style)Wpf.Markup.XamlReader.Parse(AudioMixerPopup.ButtonStyle);
         var grid = new WpfControls.Grid();
         grid.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto });
@@ -49,7 +61,9 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
         grid.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto });
         grid.RowDefinitions.Add(new() { Height = Wpf.GridLength.Auto });
         var header = new WpfControls.Grid { Height = 30, Margin = new Wpf.Thickness(0, 0, 0, 10) };
-        var titleLabel = TextLabel(title, 16, true);
+        header.ColumnDefinitions.Add(new());
+        header.ColumnDefinitions.Add(new() { Width = Wpf.GridLength.Auto });
+        HeaderTitle = TextLabel(title, 16, true);
         if (titleIcon is { } icon)
         {
             var heading = new WpfControls.StackPanel { Orientation = WpfControls.Orientation.Horizontal };
@@ -57,14 +71,15 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
             glyph.Foreground = detailCard ? AccentInk : SecondaryInk;
             glyph.Margin = new Wpf.Thickness(0, 0, detailCard ? 10 : 8, 0);
             heading.Children.Add(glyph);
-            heading.Children.Add(titleLabel);
+            heading.Children.Add(HeaderTitle);
             header.Children.Add(heading);
         }
-        else header.Children.Add(titleLabel);
-        var close = IconButton(TablerRuntimeIcon.X, "关闭" + title, 28);
-        close.HorizontalAlignment = Wpf.HorizontalAlignment.Right;
-        close.Click += (_, _) => Dismiss();
-        header.Children.Add(close);
+        else header.Children.Add(HeaderTitle);
+        HeaderClose = IconButton(TablerRuntimeIcon.X, "关闭" + title, 28);
+        HeaderClose.Click += (_, _) => Dismiss();
+        HeaderActions.Children.Add(HeaderClose);
+        WpfControls.Grid.SetColumn(HeaderActions, 1);
+        header.Children.Add(HeaderActions);
         grid.Children.Add(header);
         Wpf.FrameworkElement body = skeleton is { } layout ? CreatePopupLoading(Body, dark, animationsEnabled, layout) : Body;
         WpfControls.Grid.SetRow(body, 1); grid.Children.Add(body);
@@ -80,12 +95,14 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
             Padding = detailCard ? new Wpf.Thickness(16) : new Wpf.Thickness(12, 10, 12, 10),
             Background = Brush(BackColor), Child = grid };
         InitializePopupEntrance(_content, animationsEnabled);
-        _content.Resources["MixerAccent"] = AccentInk;
-        _content.Resources["MixerTrack"] = TrackInk;
-        _content.Resources["MixerHover"] = HoverInk;
+        // WPF can freeze brushes resolved from a resource dictionary. Keep
+        // editable theme brushes separate from the template resources.
+        _content.Resources["MixerAccent"] = liveColors ? AccentInk.Clone() : AccentInk;
+        _content.Resources["MixerTrack"] = liveColors ? TrackInk.Clone() : TrackInk;
+        _content.Resources["MixerHover"] = liveColors ? HoverInk.Clone() : HoverInk;
         _content.Resources["MixerScrollThumb"] = SurfaceInk(dark, 74);
         _content.Resources[typeof(WpfControls.Primitives.ScrollBar)] = Wpf.Markup.XamlReader.Parse(AudioMixerPopup.ScrollBarStyle);
-        _content.PreviewKeyDown += (_, args) => { if (args.Key == Input.Key.Escape) { args.Handled = true; Dismiss(); } };
+        _content.PreviewKeyDown += (_, args) => { if (args.Key == Input.Key.Escape) { args.Handled = true; OnEscape(); } };
         Deactivate += (_, _) => { if (CanDismissOnDeactivate) Dismiss(); };
     }
 
@@ -165,6 +182,8 @@ internal abstract partial class ControlCenterPopup : DesktopWidgetInputForm
         Show(owner);
         Activate();
     }
+
+    protected virtual void OnEscape() => Dismiss();
 
     internal void Dismiss()
     {

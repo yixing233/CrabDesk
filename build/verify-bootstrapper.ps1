@@ -23,7 +23,7 @@ $diagnosticRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("CrabDesk.SetupDi
 $diagnosticPath = Join-Path $diagnosticRoot "diagnostic.txt"
 [System.IO.Directory]::CreateDirectory($diagnosticRoot) | Out-Null
 try {
-    $process = Start-Process -FilePath $setup -ArgumentList @("--diagnose", $diagnosticPath) -Wait -PassThru
+    $process = Start-Process -FilePath $setup -ArgumentList @("--diagnose", $diagnosticPath) -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) {
         throw "Setup diagnostic mode exited with code $($process.ExitCode)."
     }
@@ -37,7 +37,7 @@ try {
         "PayloadEmbedded=True",
         "Dependency.VisualCppRuntime=",
         "Dependency.DotNetDesktopRuntime=",
-        "Dependency.WindowsAppRuntime="
+        "Dependency.WebView2="
     )) {
         if ($diagnostic.IndexOf($fragment, [System.StringComparison]::Ordinal) -lt 0) {
             throw "Setup diagnostic report is missing: $fragment"

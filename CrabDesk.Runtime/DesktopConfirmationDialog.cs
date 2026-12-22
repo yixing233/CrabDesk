@@ -38,6 +38,14 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
     private readonly Color _borderColor;
     private readonly WpfControls.Button _focusButton;
     private readonly bool _acceptOnEnter;
+    private WpfControls.Grid _badge = null!;
+    private WpfControls.TextBlock _heading = null!;
+    private WpfControls.TextBlock _body = null!;
+    private WpfControls.ScrollViewer _scroll = null!;
+    private WpfControls.Button _primary = null!;
+    private TaskCompletionSource<bool>? _pending;
+    private Forms.Form? _anchor;
+    internal bool DarkTheme { get; }
 
     private DesktopConfirmationDialog(
         bool isDarkTheme,
@@ -46,6 +54,7 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
         string primaryText,
         DesktopDialogKind kind)
     {
+        DarkTheme = isDarkTheme;
         _acceptOnEnter = kind is not DesktopDialogKind.Confirmation;
         var background = isDarkTheme
             ? Color.FromArgb(37, 40, 45)
@@ -135,9 +144,17 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
         };
         Controls.Add(host);
 
-        Shown += (_, _) => _focusButton.Dispatcher.BeginInvoke(
-            (Action)(() => _focusButton.Focus()));
+        Shown += (_, _) => { if (Modal) FocusDefaultButton(); };
         KeyDown += OnDialogKeyDown;
+    }
+
+    private void FocusDefaultButton()
+    {
+        _focusButton.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, (Action)(() =>
+        {
+            if (IsDisposed || !Visible || (!Modal && !ContainsFocus)) return;
+            _focusButton.Focus();
+        }));
     }
 
     protected override Forms.CreateParams CreateParams
@@ -164,6 +181,88 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
             primaryText,
             DesktopDialogKind.Confirmation);
         return dialog.ShowDialog(owner) == Forms.DialogResult.OK;
+    }
+
+    internal static DesktopConfirmationDialog Prewarm(bool dark)
+    {
+        var dialog = new DesktopConfirmationDialog(dark, "", "", "", DesktopDialogKind.Confirmation)
+        {
+            StartPosition = Forms.FormStartPosition.Manual,
+            AutoScaleMode = Forms.AutoScaleMode.None
+        };
+        try
+        {
+            _ = dialog.Handle;
+            _ = dialog.Controls[0].Handle;
+            return dialog;
+        }
+        catch
+        {
+            dialog.Dispose();
+            throw;
+        }
+    }
+
+    internal static Rectangle CalculateBounds(Rectangle work, int dpi)
+    {
+        var scale = dpi > 0 ? dpi / 96d : 1;
+        var width = (int)Math.Round(DialogWidth * scale);
+        var height = (int)Math.Round(DialogHeight * scale);
+        return new(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2, width, height);
+    }
+
+    // A desktop surface can be a child of Explorer. Keep the confirmation
+    // modeless so no modal message loop disables the desktop or blocks rendering.
+    internal Task<bool> PresentAsync(Forms.Form owner, DesktopConfirmationRequest request)
+    {
+        if (owner.IsDisposed || !owner.IsHandleCreated || owner.Handle != request.OwnerHandle)
+            return Task.FromResult(false);
+        if (_pending is not null) Complete(false);
+        Text = _heading.Text = request.Title;
+        _body.Text = request.Message;
+        _primary.Content = request.PrimaryText;
+        WpfAutomation.SetName(_badge, request.Title);
+        WpfAutomation.SetName(_heading, request.Title);
+        WpfAutomation.SetName(_body, request.Message);
+        WpfAutomation.SetName(_primary, request.PrimaryText);
+        _scroll.ScrollToTop();
+        Bounds = CalculateBounds(Forms.Screen.FromHandle(owner.Handle).WorkingArea, owner.DeviceDpi);
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending = completion;
+        _anchor = owner;
+        owner.HandleDestroyed += OwnerDestroyed;
+        try
+        {
+            Show(owner);
+            Activate();
+            // A cancelled WM_CLOSE can leave the form active between two requests.
+            // Reset the WPF focus on every presentation, even without Activated.
+            FocusDefaultButton();
+            return completion.Task;
+        }
+        catch
+        {
+            Complete(false);
+            throw;
+        }
+    }
+
+    private void OwnerDestroyed(object? sender, EventArgs args) => Complete(false);
+
+    protected override void OnFormClosing(Forms.FormClosingEventArgs args)
+    {
+        if (_pending is not null && args.CloseReason == Forms.CloseReason.UserClosing)
+        {
+            args.Cancel = true;
+            Complete(false);
+        }
+        base.OnFormClosing(args);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && _pending is not null) Resolve(false);
+        base.Dispose(disposing);
     }
 
     internal static void ShowMessage(
@@ -357,6 +456,7 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
         WpfControls.Grid.SetColumn(primaryButton, 2);
 
         focusButton = kind is DesktopDialogKind.Confirmation ? cancelButton : primaryButton;
+        (_badge, _heading, _body, _scroll, _primary) = (iconBadge, heading, body, bodyScroll, primaryButton);
 
         content.PreviewKeyDown += (_, eventArgs) =>
         {
@@ -475,8 +575,25 @@ internal sealed class DesktopConfirmationDialog : Forms.Form
         return brush;
     }
 
-    private void Complete(bool accepted) =>
-        DialogResult = accepted ? Forms.DialogResult.OK : Forms.DialogResult.Cancel;
+    private void Complete(bool accepted)
+    {
+        if (_pending is null)
+        {
+            if (Modal) DialogResult = accepted ? Forms.DialogResult.OK : Forms.DialogResult.Cancel;
+            return;
+        }
+        Resolve(accepted);
+        Hide();
+        Owner = null;
+    }
+
+    private void Resolve(bool accepted)
+    {
+        if (_anchor is not null) _anchor.HandleDestroyed -= OwnerDestroyed;
+        _anchor = null;
+        _pending?.TrySetResult(accepted);
+        _pending = null;
+    }
 
     private void OnDialogKeyDown(object? sender, Forms.KeyEventArgs eventArgs)
     {

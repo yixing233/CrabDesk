@@ -67,8 +67,10 @@ internal sealed partial class WidgetCenterForm
         Invalidate();
     }
 
-    internal static bool ShouldDismissForActivation(bool visible, bool protectedInteraction, bool belongsToHost, uint foregroundProcessId, uint hostProcessId) =>
-        visible && !protectedInteraction && !belongsToHost && foregroundProcessId != 0 && foregroundProcessId != hostProcessId;
+    internal static bool ShouldDismissForActivation(bool visible, bool protectedInteraction, bool belongsToHost,
+        uint foregroundProcessId, uint hostProcessId, uint settingsProcessId = 0) =>
+        visible && !protectedInteraction && !belongsToHost && foregroundProcessId != 0 &&
+        foregroundProcessId != hostProcessId && foregroundProcessId != settingsProcessId;
 
     private void CheckOutsideActivation()
     {
@@ -79,10 +81,9 @@ internal sealed partial class WidgetCenterForm
         _ = GetWindowThreadProcessId(foreground, out var processId);
         var belongs = foreground == Handle || rootOwner == Handle || OwnedForms.Any(form => form.IsHandleCreated &&
             (form.Handle == foreground || form.Handle == rootOwner));
-        if (ShouldDismissForActivation(Visible, false, belongs, processId, (uint)Environment.ProcessId))
+        if (ShouldDismissForActivation(Visible, false, belongs, processId, (uint)Environment.ProcessId, _runtime.SettingsProcessId))
         { _outsideTimer.Stop(); _runtime.HideWidgetCenterOnDeactivate(); }
-        // Same-process WinUI settings/date/weather windows are intentional
-        // interaction. Continue checking so switching to another app still hides.
+        // Keep checking while the managed settings window or a native editor is active.
     }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

@@ -128,8 +128,9 @@ internal abstract partial class WidgetSurfaceController
             action == ControlCenterQuickAction.Bluetooth ? ControlCenterPresentation.ControlCenterTarget.BluetoothDetails : ControlCenterPresentation.ControlCenterTarget.None;
         var hovered = available && IsControlHovered(widgetRef, target);
         var pressed = available && IsControlPressed(widgetRef, target);
+        var active = available && on;
         var fill = Mix(background, on ? tone : surfaceInk,
-            WidgetContentVisuals.ControlTileTint(available, on, surfaceInk.R > 128, hovered, pressed));
+            WidgetContentVisuals.ControlTileTint(available, on, surfaceInk.R > 128, hovered, pressed) + (active ? .10 : 0));
         using var brush = new SolidBrush(fill);
         graphics.FillPath(brush, path);
 
@@ -152,7 +153,7 @@ internal abstract partial class WidgetSurfaceController
         };
         TablerRuntimeIcons.Draw(graphics, icon,
             new RectangleF(cell.X + (cell.Width - iconSize) / 2, cell.Y + 3, iconSize, iconSize),
-            available ? tone : Color.FromArgb(115, muted), iconSize);
+            active ? ResolveAutoTextColor(fill) : available ? tone : Color.FromArgb(115, muted), iconSize);
         WidgetText(graphics, ControlQuickActions.Label(action, snapshot),
             new RectangleF(cell.X, cell.Y + 27, cell.Width, 15), labelInk, 11f, bold: true, centered: true);
         WidgetText(graphics, ControlQuickActions.Status(action, snapshot),

@@ -30,7 +30,8 @@ Copyright (c) .NET Foundation and Contributors.
 
 ## Microsoft.Graphics.Win2D 1.4.0
 
-Desktop background blur uses [Win2D](https://github.com/microsoft/Win2D) by Microsoft.
+The optional acrylic comparison tool uses [Win2D](https://github.com/microsoft/Win2D)
+by Microsoft when built with `CompareWin2D=true`. The application uses the system compositor.
 
 Package license information: [Microsoft Software License Terms](http://www.microsoft.com/web/webpi/eula/eula_win2d_10012014.htm),
 as identified by the NuGet package metadata.

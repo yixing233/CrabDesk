@@ -599,8 +599,26 @@ public sealed class AiClassificationSettings
     [JsonIgnore]
     public string ApiKey { get; set; } = string.Empty;
     public bool WebSearchEnabled { get; set; }
+    public WebSearchProvider WebSearchProvider { get; set; } = WebSearchProviderCatalog.Default;
+    /// <summary>Custom base URL; only required by self-hosted providers such as SearXNG.</summary>
+    public string WebSearchEndpoint { get; set; } = string.Empty;
+    /// <summary>
+    /// Keys are kept per provider so switching providers does not discard the
+    /// previous key. Serialized only into the DPAPI-protected key file.
+    /// </summary>
     [JsonIgnore]
-    public string WebSearchApiKey { get; set; } = string.Empty;
+    public Dictionary<string, string> WebSearchApiKeys { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+    [JsonIgnore]
+    public string WebSearchApiKey
+    {
+        get => WebSearchApiKeys.TryGetValue(
+            WebSearchProviderCatalog.ToWire(WebSearchProvider), out var key)
+            ? key
+            : string.Empty;
+        set => WebSearchApiKeys[WebSearchProviderCatalog.ToWire(WebSearchProvider)] =
+            value ?? string.Empty;
+    }
     public string Model { get; set; } = string.Empty;
     public string CategoryLabels { get; set; } = string.Empty;
     public string CustomPrompt { get; set; } =

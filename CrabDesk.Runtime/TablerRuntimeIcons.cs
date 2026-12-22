@@ -107,7 +107,12 @@ internal enum TablerRuntimeIcon
     CheckCircle,
     Download,
     Package,
-    HardDrive
+    HardDrive,
+    Car,
+    BallBasketball,
+    InfoCircle,
+    Pin,
+    File
 }
 
 /// <summary>
@@ -209,7 +214,12 @@ internal static class TablerRuntimeIconGlyphs
         [TablerRuntimeIcon.CheckCircle] = 0xEA67,
         [TablerRuntimeIcon.Download] = 0xEA96,
         [TablerRuntimeIcon.Package] = 0xEAFF,
-        [TablerRuntimeIcon.HardDrive] = 0xEB62
+        [TablerRuntimeIcon.HardDrive] = 0xEB62,
+        [TablerRuntimeIcon.Car] = 0xEBBB,
+        [TablerRuntimeIcon.BallBasketball] = 0xEC28,
+        [TablerRuntimeIcon.InfoCircle] = 0xEAC5,
+        [TablerRuntimeIcon.Pin] = 0xEC9C,
+        [TablerRuntimeIcon.File] = 0xEAA4
     };
 }
 

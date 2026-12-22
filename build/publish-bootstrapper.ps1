@@ -1,15 +1,18 @@
 param(
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$ArtifactSet,
     [string]$Configuration = "Release",
     [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$releaseDirectory = Join-Path $root "artifacts\release"
+$artifacts = Join-Path $root "artifacts"
+if ($ArtifactSet) { $artifacts = Join-Path $artifacts $ArtifactSet }
+$releaseDirectory = Join-Path $artifacts "release"
 $publishDirectory = Join-Path $releaseDirectory "bootstrapper"
 $output = Join-Path $releaseDirectory "CrabDesk-Setup-x64.exe"
-$payload = Join-Path $root "artifacts\installer\CrabDesk-Payload-x64.exe"
-$projectPath = Join-Path $root "CrabDesk.WinUI\CrabDesk.WinUI.csproj"
+$payload = Join-Path $artifacts "installer\CrabDesk-Payload-x64.exe"
+$projectPath = Join-Path $root "CrabDesk.Host\CrabDesk.Host.csproj"
 if (-not (Test-Path -LiteralPath $payload) -or (Get-Item -LiteralPath $payload).Length -le 0) {
     throw "Framework-dependent payload was not found. Run .\build\build-installer.ps1 first."
 }
@@ -19,22 +22,14 @@ $payloadSha256 = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToL
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = @($project.Project.PropertyGroup.Version | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })[0]
 }
-$runtimeReference = @($project.Project.ItemGroup.PackageReference |
-    Where-Object { $_.Include -eq "Microsoft.WindowsAppSDK.Runtime" })[0]
-if ($null -eq $runtimeReference -or [string]::IsNullOrWhiteSpace([string]$runtimeReference.Version)) {
-    throw "Microsoft.WindowsAppSDK.Runtime version was not found in CrabDesk.WinUI.csproj."
-}
-$windowsAppRuntimeVersion = [string]$runtimeReference.Version
-$dependencies = & (Join-Path $PSScriptRoot "resolve-setup-dependencies.ps1") `
-    -WindowsAppRuntimeVersion $windowsAppRuntimeVersion
+$dependencies = & (Join-Path $PSScriptRoot "resolve-setup-dependencies.ps1")
 
 $properties = @(
     "-p:DotNetDesktopInstallerUrl=$($dependencies.DotNetUrl)",
     "-p:DotNetDesktopInstallerSha256=$($dependencies.DotNetSha256)",
     "-p:DotNetDesktopMinimumVersion=$($dependencies.DotNetVersion)",
-    "-p:WindowsAppRuntimeInstallerUrl=$($dependencies.WindowsAppRuntimeUrl)",
-    "-p:WindowsAppRuntimeInstallerSha256=$($dependencies.WindowsAppRuntimeSha256)",
-    "-p:WindowsAppRuntimeMinimumVersion=$($dependencies.WindowsAppRuntimeVersion)",
+    "-p:WebView2InstallerUrl=$($dependencies.WebView2Url)",
+    "-p:WebView2InstallerSha256=$($dependencies.WebView2Sha256)",
     "-p:VisualCppInstallerUrl=$($dependencies.VisualCppUrl)",
     "-p:VisualCppInstallerSha256=$($dependencies.VisualCppSha256)",
     "-p:VisualCppMinimumVersion=$($dependencies.VisualCppVersion)",

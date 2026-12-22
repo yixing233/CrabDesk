@@ -22,6 +22,7 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
     private readonly System.Threading.Timer _changeTimer;
     private readonly object _changeSync = new();
     private FileSystemEventArgs? _pendingChange;
+    private long _burstStarted;
     private bool _pendingBurstHasNonRename;
     private bool _disposed;
 
@@ -31,26 +32,27 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
     /// rename of a temporary file); one snapshot refresh covers them all.
     /// </summary>
     internal const int ChangeQuietPeriodMilliseconds = 250;
+    private const int MaximumBurstMilliseconds = 1000;
 
     // The default 8 KB buffer overflows on a burst of a few dozen changes,
     // after which every queued notification is discarded silently.
     private const int WatcherBufferSize = 64 * 1024;
 
     public DesktopItemProvider() : this([
-        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)])
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolderOption.DoNotVerify),
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolderOption.DoNotVerify)])
     {
     }
 
     internal DesktopItemProvider(IEnumerable<string> desktopDirectories)
     {
         _desktopDirectories = desktopDirectories
-            .Where(Directory.Exists)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         _changeTimer = new System.Threading.Timer(_ => FlushPendingChange());
-        foreach (var directory in _desktopDirectories)
+        foreach (var directory in _desktopDirectories.Where(Directory.Exists))
         {
             var watcher = new FileSystemWatcher(directory)
             {
@@ -76,6 +78,36 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
 
     public event EventHandler? ItemsChanged;
 
+    // Listing names and attributes needs no Shell calls or per-file handles.
+    // Include roots that were unavailable when the watchers started.
+    public bool HasUnreportedDesktopItems(IReadOnlyList<DesktopItemRef> snapshot)
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in snapshot)
+            if (item.FileSystemPath is { } path) known.Add(path);
+
+        foreach (var directory in _desktopDirectories)
+        {
+            try
+            {
+                foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+                {
+                    if (known.Contains(entry.FullName) || IsDesktopMetadataFile(entry.Name, _showHiddenFiles, entry.Attributes))
+                        continue;
+                    // Let the normal batch finish first. In particular, don't
+                    // organize a temporary installer file before its final rename.
+                    lock (_changeSync)
+                        return !_disposed && _pendingChange is null;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A redirected desktop may be temporarily unavailable.
+            }
+        }
+        return false;
+    }
+
     public Task<IReadOnlyList<DesktopItemRef>> EnumerateAsync(CancellationToken cancellationToken = default)
     {
         return Task.Run<IReadOnlyList<DesktopItemRef>>(() =>
@@ -98,7 +130,7 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
                         try
                         {
                             var attributes = File.GetAttributes(fullPath);
-                            if (IsDesktopMetadataFile(fullPath, _showHiddenFiles))
+                            if (IsDesktopMetadataFile(fullPath, _showHiddenFiles, attributes))
                             {
                                 continue;
                             }
@@ -150,17 +182,16 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_changeSync)
         {
-            return;
+            if (_disposed) return;
+            _disposed = true;
+            _changeTimer.Dispose();
         }
-
-        _disposed = true;
         foreach (var watcher in _watchers)
         {
             watcher.Dispose();
         }
-        _changeTimer.Dispose();
     }
 
     private void OnChanged(object sender, FileSystemEventArgs args) => QueueChange(args);
@@ -189,22 +220,19 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
 
     private void QueueChange(FileSystemEventArgs args)
     {
-        if (_disposed)
-        {
-            return;
-        }
-
         lock (_changeSync)
         {
-            _pendingChange = args;
+            if (_disposed) return;
+            var now = Environment.TickCount64;
+            if (_pendingChange is null) _burstStarted = now;
+            // An overflow must survive later notifications in the same burst.
+            if (_pendingChange?.ChangeType != WatcherChangeTypes.All) _pendingChange = args;
             _pendingBurstHasNonRename |= args.ChangeType != WatcherChangeTypes.Renamed;
-        }
-        try
-        {
-            _changeTimer.Change(ChangeQuietPeriodMilliseconds, Timeout.Infinite);
-        }
-        catch (ObjectDisposedException)
-        {
+            // A busy installer can keep writing long after its shortcut exists.
+            // Once due, let the callback take this batch before scheduling more.
+            var remaining = MaximumBurstMilliseconds - (now - _burstStarted);
+            if (remaining > 0)
+                _changeTimer.Change(Math.Min(ChangeQuietPeriodMilliseconds, remaining), Timeout.Infinite);
         }
     }
 
@@ -303,7 +331,7 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
         StandardSystemItems.Select(item =>
             $"{item.Clsid}:{(DesktopSystemIconVisibility.IsVisible(item.Clsid) ? 1 : 0)}"));
 
-    internal static bool IsDesktopMetadataFile(string path, bool showHiddenFiles)
+    internal static bool IsDesktopMetadataFile(string path, bool showHiddenFiles, FileAttributes? knownAttributes = null)
     {
         var fileName = Path.GetFileName(path);
         if (string.Equals(fileName, "desktop.ini", StringComparison.OrdinalIgnoreCase))
@@ -323,7 +351,7 @@ public sealed class DesktopItemProvider : IDesktopItemProvider
         }
         try
         {
-            var attributes = File.GetAttributes(path);
+            var attributes = knownAttributes ?? File.GetAttributes(path);
             if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
             {
                 return true;

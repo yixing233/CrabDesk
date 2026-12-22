@@ -13,6 +13,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CrabDesk.WinUI.Tests" />
+    <InternalsVisibleTo Include="CrabDesk.WinUI" />
+    <InternalsVisibleTo Include="CrabDesk" />
+    <InternalsVisibleTo Include="CrabDesk.Runtime.Tests" />
     <InternalsVisibleTo Include="CrabDesk.AcrylicSmokeTest" />
   </ItemGroup>
 

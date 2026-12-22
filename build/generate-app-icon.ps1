@@ -1,5 +1,5 @@
 param(
-    [string]$OutputDirectory = "..\CrabDesk.WinUI\Assets"
+    [string]$OutputDirectory = "..\CrabDesk.Host\Assets"
 )
 
 $ErrorActionPreference = "Stop"

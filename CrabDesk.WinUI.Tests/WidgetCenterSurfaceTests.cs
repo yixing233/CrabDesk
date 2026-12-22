@@ -37,7 +37,6 @@ public sealed class WidgetCenterSurfaceTests
     [InlineData(DesktopWidgetKind.Network)]
     [InlineData(DesktopWidgetKind.ControlCenter)]
     [InlineData(DesktopWidgetKind.Lyrics)]
-    [InlineData(DesktopWidgetKind.FileShelf)]
     public void ChangingCenterThemeRepaintsPanelAndActualCardsWithoutChangingDesktopState(DesktopWidgetKind kind) => RunSta(() =>
     {
         using var fixture = new WidgetCenterRuntimeTests.Fixture();
@@ -127,7 +126,6 @@ public sealed class WidgetCenterSurfaceTests
     [InlineData(DesktopWidgetKind.Note)]
     [InlineData(DesktopWidgetKind.Todo)]
     [InlineData(DesktopWidgetKind.Translation)]
-    [InlineData(DesktopWidgetKind.FileShelf)]
     [InlineData(DesktopWidgetKind.Performance)]
     [InlineData(DesktopWidgetKind.Network)]
     [InlineData(DesktopWidgetKind.Lyrics)]
@@ -260,7 +258,8 @@ public sealed class WidgetCenterSurfaceTests
         var desktop = new DesktopWidget { Kind = DesktopWidgetKind.Note };
         var center = new DesktopWidget { Kind = DesktopWidgetKind.Todo, Placement = WidgetPlacement.Center };
         var items = WidgetCenterPicker.GetItems([desktop, center]);
-        Assert.Equal(Enum.GetValues<DesktopWidgetKind>().Length, items.Count);
+        Assert.Equal(Enum.GetValues<DesktopWidgetKind>().Where(kind => kind != DesktopWidgetKind.FileShelf),
+            items.Select(item => item.Kind));
         Assert.Equal(WidgetCenterPickerStatus.NotAdded, items.Single(item => item.Kind == DesktopWidgetKind.Translation).Status);
         Assert.Equal(WidgetCenterPickerStatus.MoveToCenter, items.Single(item => item.Kind == desktop.Kind).Status);
         Assert.Same(desktop, items.Single(item => item.Kind == desktop.Kind).Widget);
@@ -381,7 +380,7 @@ public sealed class WidgetCenterSurfaceTests
     [InlineData(425, -330, 425)]
     public void TodoDateCardStaysInTheWorkAreaAndClearsTheButton(int buttonY, int expectedX, int expectedY)
     {
-        var bounds = CrabDesk.WinUI.Windows.TodoDatesWindow.PlaceByButton(new(0, buttonY, 24, 24), new(-720, 100, 900, 650), 320, 320, 10);
+        var bounds = TodoDatesPopup.PlaceByButton(new(0, buttonY, 24, 24), new(-720, 100, 900, 650), 320, 320, 10);
         Assert.Equal(expectedX, bounds.X);
         Assert.Equal(expectedY, bounds.Y);
     }

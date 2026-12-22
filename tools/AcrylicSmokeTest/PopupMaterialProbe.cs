@@ -11,14 +11,22 @@ internal static class PopupMaterialProbe
     internal static int RunWidgetCards()
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        using var backdrop = new Form { Bounds = new(100, 100, 700, 450), StartPosition = FormStartPosition.Manual,
-            TopMost = true, FormBorderStyle = FormBorderStyle.None };
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        var bounds = new Rectangle(screen.Left + (screen.Width - 700) / 2, screen.Top + (screen.Height - 450) / 2, 700, 450);
+        using var backdrop = new Form { Bounds = bounds, StartPosition = FormStartPosition.Manual,
+            ShowInTaskbar = false, TopMost = true, FormBorderStyle = FormBorderStyle.None };
         backdrop.Paint += (_, args) =>
         {
             for (var x = 0; x < backdrop.Width; x += 12)
                 args.Graphics.FillRectangle(x % 24 == 0 ? Brushes.Red : Brushes.Cyan, x, 0, 12, backdrop.Height);
         };
         backdrop.Show();
+        // STARTUPINFO can override the first Show, including the initial window state.
+        ShowWindow(backdrop.Handle, 4);
+        SetWindowPos(backdrop.Handle, new IntPtr(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0050);
+        backdrop.Refresh();
+        Pump(150, () => { });
+        VerifyPattern(backdrop);
         var output = Path.Combine(Path.GetTempPath(), "CrabDesk-WidgetPopupCards");
         Directory.CreateDirectory(output);
         var passed = true;
@@ -43,12 +51,16 @@ internal static class PopupMaterialProbe
                 SetWindowPos(menu.Handle, new IntPtr(-1), menu.Left, menu.Top, menu.Width, menu.Height, 0x0040);
                 var samples = new List<double>();
                 Pump(650, () => samples.Add(menu.Opacity));
+                VerifyPattern(backdrop);
+                if (!menu.Visible || !backdrop.Bounds.Contains(menu.Bounds))
+                    throw new InvalidOperationException($"Card outside test pattern: {menu.Bounds}, pattern: {backdrop.Bounds}.");
                 using var image = new Bitmap(menu.Width, menu.Height);
                 using (var graphics = Graphics.FromImage(image)) graphics.CopyFromScreen(menu.Left, menu.Top, 0, 0, image.Size);
                 image.Save(Path.Combine(output, $"{name}-{acrylic}.png"));
                 var reds = Enumerable.Range(20, image.Width - 40).Select(x => image.GetPixel(x, 5).R).ToArray();
                 contrasts.Add(reds.Max() - reds.Min());
-                passed &= samples.Any(value => value is > .01 and < 1) && menu.Opacity == 1;
+                passed &= (!Wpf.SystemParameters.ClientAreaAnimation || samples.Any(value => value is > .01 and < 1))
+                    && menu.Opacity == 1;
                 menu.Close();
             }
             passed &= contrasts[0] < contrasts[1] * .5 && contrasts[1] > 40;
@@ -56,6 +68,21 @@ internal static class PopupMaterialProbe
         }
         Console.WriteLine($"Passed={passed}, output={output}");
         return passed ? 0 : 1;
+    }
+
+    private static void VerifyPattern(Form backdrop)
+    {
+        var start = backdrop.PointToScreen(new Point(6, 20));
+        using var strip = new Bitmap(13, 1);
+        using (var graphics = Graphics.FromImage(strip)) graphics.CopyFromScreen(start, Point.Empty, strip.Size);
+        var first = strip.GetPixel(0, 0);
+        var next = strip.GetPixel(12, 0);
+        if (WindowFromPoint(start) != backdrop.Handle || first.R < 230 || next.R > 25)
+        {
+            DwmGetWindowAttribute(backdrop.Handle, 14, out var cloaked, sizeof(int));
+            throw new InvalidOperationException($"Test stripes not visible at {start}, backdrop: {backdrop.Bounds}, state: {backdrop.WindowState}, " +
+                $"visible={IsWindowVisible(backdrop.Handle)}, cloaked={cloaked}, expected HWND={backdrop.Handle:X}, actual={WindowFromPoint(start):X}, colors={first}/{next}.");
+        }
     }
 
     internal static int RunLoading(ControlConnectionKind kind, bool dark, bool animate)

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="CrabDesk.WinUI/Assets/CrabDesk-256.png" width="96" alt="CrabDesk">
+  <img src="CrabDesk.Host/Assets/CrabDesk-256.png" width="96" alt="CrabDesk">
 </p>
 
 <h1 align="center">CrabDesk</h1>
@@ -19,6 +19,8 @@ CrabDesk 是一款开源的 Windows 桌面整理工具：在桌面上创建可�
 <p align="center">
   <img src="docs/images/desktop-overview.png" width="100%" alt="CrabDesk 桌面盒子总览">
 </p>
+
+从 1.4.0 起，设置界面只维护 Tauri 版本。桌面盒子、小组件和托盘由 C# 宿主运行。旧 WinUI 界面仅保留作源码参考，不参与构建和发布。
 
 ## ✨ 特性
 
@@ -103,7 +105,7 @@ CrabDesk 是一款开源的 Windows 桌面整理工具：在桌面上创建可�
 | --- | --- |
 | `CrabDesk-Setup-x64.exe` | 唯一正式安装包：内嵌 framework-dependent CrabDesk，检测并仅下载缺失的 Microsoft 运行组件 |
 
-Setup 自身采用 Native AOT，不依赖目标电脑预先安装 .NET；CrabDesk 应用本体作为内部 Payload 嵌入 Setup，不会作为第二个 Release 下载资源发布。
+Setup 采用 Native AOT，内嵌应用载荷。安装器会检查 .NET 8 Desktop Runtime、Microsoft Visual C++ x64 运行库和 Microsoft Edge WebView2 Runtime。缺少组件时需要联网安装。
 
 每个 Release 都附带 `SHA256SUMS.txt` 校验文件，应用内更新也会在安装前自动校验。
 
@@ -128,15 +130,16 @@ Setup 自身采用 Native AOT，不依赖目标电脑预先安装 .NET；CrabDes
 ## 🛠️ 开发
 
 ```powershell
-# 构建与测试
+# 构建与测试，需 .NET SDK、Node.js、Rust MSVC 工具链和 C++ 生成工具
+.\build\build-settings.ps1 -Configuration Debug -Test
 dotnet build CrabDesk.sln -c Debug
 dotnet test CrabDesk.Tests\CrabDesk.Tests.csproj -c Debug
 
 # 运行
-dotnet run --project CrabDesk.WinUI\CrabDesk.WinUI.csproj -c Debug
+dotnet run --project CrabDesk.Host\CrabDesk.Host.csproj -c Debug
 ```
 
-`CrabDesk.WinUI` 是唯一应用入口（旧 WPF 设置项目已移除），桌面盒子由 WinForms 表面渲染，底层交互通过 Win32 / Shell API 实现。
+`CrabDesk.Host` 生成 `CrabDesk.exe`，负责托盘、命令与桌面运行时。设置由 `settings\CrabDesk.Settings.exe` 按需打开，关闭设置后宿主继续运行。开发调试和测试前请阅读[桌面接管注意事项](docs/DEVELOPMENT_NOTES.md)。
 
 完整验证脚本（桌面交互、主题、映射盒子、稳定性、安装包等）见 [build](build) 目录，统一入口：
 

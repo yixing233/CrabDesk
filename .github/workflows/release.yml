@@ -11,7 +11,7 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -43,19 +43,37 @@ jobs:
         run: |
           .\build\assert-release-configuration.ps1 -Version $env:CRABDESK_VERSION
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+          cache: npm
+          cache-dependency-path: CrabDesk.Settings/package-lock.json
+      - name: Build and test settings
+        shell: pwsh
+        env:
+          NPM_CONFIG_REPLACE_REGISTRY_HOST: always
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup override set 1.98.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build\build-settings.ps1 -Test
+
       - name: Restore and test
         shell: pwsh
         run: |
           dotnet restore CrabDesk.sln
-          # CrabDesk.WinUI.Tests crashes its test host on headless CI runners
-          # (WinUI test host hang); they run locally instead. See docs/RELEASING.md.
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet test CrabDesk.Tests -c Release --no-restore --logger "console;verbosity=normal"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet test CrabDesk.Bootstrapper.Tests -c Release --no-restore --logger "console;verbosity=normal"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet test CrabDesk.Runtime.Tests -c Release --no-restore --filter "FullyQualifiedName~HostCommandTests|FullyQualifiedName~SettingsWorkspaceTests|FullyQualifiedName~FileShelfTransitionTests|FullyQualifiedName~DesktopShortcutRefreshTests"
 
       - name: Publish win-x64
         shell: pwsh
         run: |
-          .\build\publish.ps1 `
+          .\build\publish.ps1 -SettingsBuilt `
             -Version $env:CRABDESK_VERSION `
             -GitHubOwner "${{ github.repository_owner }}" `
             -GitHubRepository "${{ github.event.repository.name }}"
@@ -66,7 +84,7 @@ jobs:
         run: |
           $certificate = Join-Path $env:RUNNER_TEMP "CrabDesk-signing.pfx"
           [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:SIGNING_CERTIFICATE_BASE64))
-          $files = @(Get-ChildItem artifacts\publish\win-x64 -Filter *.exe | Select-Object -ExpandProperty FullName)
+          $files = @(Get-ChildItem artifacts\publish\win-x64 -Filter *.exe -Recurse | Select-Object -ExpandProperty FullName)
           .\build\sign-artifacts.ps1 `
             -CertificatePath $certificate `
             -CertificatePassword $env:SIGNING_CERTIFICATE_PASSWORD `
@@ -109,8 +127,8 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
-            "artifacts\publish\win-x64\CrabDesk.WinUI.exe",
-            "artifacts\publish\win-x64\CrabDesk.IconGuard.exe",
+            "artifacts\publish\win-x64\CrabDesk.exe",
+            "artifacts\publish\win-x64\settings\CrabDesk.Settings.exe",
             "artifacts\installer\CrabDesk-Payload-x64.exe",
             "artifacts\release\CrabDesk-Setup-x64.exe"
           )

@@ -1,14 +1,13 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe"
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe"
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before verifying organization rules."
 }
 
 $testId = [Guid]::NewGuid().ToString("N")
@@ -152,7 +151,7 @@ try {
 }
 finally {
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     Remove-Item -LiteralPath $desktopFile -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $desktopLiveFile -Force -ErrorAction SilentlyContinue

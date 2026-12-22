@@ -1,17 +1,16 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [string]$MenuScreenshot = ""
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before verifying the desktop host."
 }
 
 $source = @'
@@ -326,11 +325,12 @@ try {
     if ($process.HasExited) {
         throw "CrabDesk exited before desktop-host validation."
     }
-    if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
-        [void][DesktopVerifier]::PostMessage($process.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    $settings = Get-CrabDeskSettingsWindow $process
+    if ($settings) {
+        [void][DesktopVerifier]::PostMessage($settings.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
         Start-Sleep -Seconds 2
         $process.Refresh()
-        if ($process.HasExited -or $process.MainWindowHandle -ne [IntPtr]::Zero) {
+        if ($process.HasExited -or (Get-CrabDeskSettingsWindow $process)) {
             throw "CrabDesk did not remain available from the tray after closing settings."
         }
     }
@@ -653,10 +653,10 @@ finally {
     }
     [void][DesktopVerifier]::SetCursorPos($originalCursor.X, $originalCursor.Y)
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     if ($forcedProcess -and -not $forcedProcess.HasExited) {
-        Stop-Process -Id $forcedProcess.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $forcedProcess
     }
     Remove-Item -LiteralPath $desktopTestFile -Force -ErrorAction SilentlyContinue
     if ($null -eq $previousDataDirectory) {

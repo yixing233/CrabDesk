@@ -324,12 +324,25 @@ public sealed partial class MainWindow : Window
 
     internal void NavigateTo(string tag)
     {
+        var menuTag = tag switch
+        {
+            "appearance" => "boxes",
+            "organization" => "smart-organization",
+            _ => tag
+        };
         var item = Navigation.MenuItems
             .OfType<NavigationViewItem>()
-            .FirstOrDefault(candidate => string.Equals(candidate.Tag as string, tag, StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(candidate => string.Equals(candidate.Tag as string, menuTag, StringComparison.OrdinalIgnoreCase));
         if (item is not null)
         {
             Navigation.SelectedItem = item;
+            if (menuTag == "widgets" && ContentFrame.Content is WidgetsPage { IsLoaded: true } widgets)
+                widgets.ReloadInstances();
+            if (menuTag == "boxes")
+            {
+                Navigate(typeof(DesktopBoxesPage));
+                if (ContentFrame.Content is DesktopBoxesPage boxes) boxes.SelectSection(tag);
+            }
         }
     }
 

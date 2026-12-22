@@ -65,6 +65,23 @@ internal abstract partial class WidgetSurfaceController
             widgetAcrylic: _runtime.State.Settings.Appearance.WidgetAcrylic, forceSolid: ForceSolidAppearance,
             colorTheme: SurfaceColorTheme);
 
+    // Keep explicit themes and the center's uniform palette intact. Blend the
+    // signature tint into the original fill so acrylic keeps its saved alpha.
+    private static Color SignatureTint(DesktopWidgetKind kind) => kind switch
+    {
+        DesktopWidgetKind.Clock => Color.FromArgb(140, 170, 201),
+        DesktopWidgetKind.Calendar => Color.FromArgb(255, 179, 163),
+        DesktopWidgetKind.Note => Color.FromArgb(255, 204, 91),
+        DesktopWidgetKind.Todo => Color.FromArgb(128, 207, 199),
+        DesktopWidgetKind.Translation => Color.FromArgb(182, 162, 243),
+        DesktopWidgetKind.Weather => Color.FromArgb(98, 183, 255),
+        DesktopWidgetKind.Performance => Color.FromArgb(72, 182, 152),
+        DesktopWidgetKind.Network => Color.FromArgb(115, 162, 236),
+        DesktopWidgetKind.ControlCenter => Color.FromArgb(129, 118, 201),
+        DesktopWidgetKind.Lyrics => Color.FromArgb(196, 129, 188),
+        _ => Color.Empty
+    };
+
     protected void DrawWidget(Graphics graphics, DesktopWidget widget)
     {
         using var widgetView = EnterWidgetView();
@@ -73,11 +90,21 @@ internal abstract partial class WidgetSurfaceController
         var settings = _runtime.State.Settings.Appearance;
         var appearance = ResolveWidgetSurface(widget);
         var background = ParseOpaqueColor(appearance.Background);
+        var signature = !ForceSolidAppearance && widget.ColorTheme == WidgetColorTheme.Signature
+            ? SignatureTint(widget.Kind) : Color.Empty;
         var text = ResolveAutoTextColor(background);
         var accent = ParseOpaqueColor(appearance.Accent);
-        var muted = UsesLightText(background) ? Color.FromArgb(237, 240, 245) : Color.FromArgb(52, 59, 69);
-        if (IsWidgetSolid(widget))
-            muted = UsesLightText(background) ? Color.FromArgb(176, 183, 195) : Color.FromArgb(102, 113, 128);
+        var muted = Mix(background, text, IsWidgetSolid(widget) ? .70 : .82);
+        if (!signature.IsEmpty)
+        {
+            accent = widget.Kind switch
+            {
+                DesktopWidgetKind.Calendar => text.R > 128 ? Color.FromArgb(255, 150, 134) : Color.FromArgb(205, 81, 69),
+                DesktopWidgetKind.Todo => ContentTone("content-check", text),
+                DesktopWidgetKind.Lyrics => ContentTone("content-music", text),
+                _ => accent
+            };
+        }
         if (!ForceSolidAppearance && widget.Kind == DesktopWidgetKind.ControlCenter && widget.ControlCenterLightText is { } lightText)
         {
             text = lightText ? Color.White : Color.FromArgb(31, 35, 41);
@@ -88,7 +115,23 @@ internal abstract partial class WidgetSurfaceController
         var hasBackground = WidgetHasBackground(widget);
         if (hasBackground)
         {
-            if (appearance.GradientEnd is { } gradientEnd)
+            // The task rows and compact speed readout need an even backdrop.
+            var flatNetwork = widget.Kind == DesktopWidgetKind.Network && widget.NetworkDisplayMode == NetworkWidgetDisplayMode.Speeds;
+            if (!signature.IsEmpty && widget.Kind == DesktopWidgetKind.Todo)
+            {
+                using var fill = new SolidBrush(ApplyOpacity(Mix(background, signature, .12), tint));
+                graphics.FillPath(fill, path);
+            }
+            else if (!signature.IsEmpty && !flatNetwork && tint > 0)
+            {
+                var strength = widget.Kind == DesktopWidgetKind.Weather ? .36 : .20;
+                var start = Mix(background, signature, strength);
+                var end = Mix(background, signature, strength * .15);
+                using var fill = new LinearGradientBrush(bounds, ApplyOpacity(start, tint),
+                    ApplyOpacity(end, tint), LinearGradientMode.ForwardDiagonal);
+                graphics.FillPath(fill, path);
+            }
+            else if (appearance.GradientEnd is { } gradientEnd)
             {
                 using var fill = new LinearGradientBrush(bounds, ApplyOpacity(background, tint),
                     ApplyOpacity(ParseOpaqueColor(gradientEnd), tint), LinearGradientMode.ForwardDiagonal);
@@ -107,10 +150,22 @@ internal abstract partial class WidgetSurfaceController
             !(widget.Kind == DesktopWidgetKind.Network &&
               widget.NetworkDisplayMode is NetworkWidgetDisplayMode.Speeds or NetworkWidgetDisplayMode.Curve))
         {
-            var utilityTitle = widget.Kind is DesktopWidgetKind.Performance or DesktopWidgetKind.Network;
             var heading = WidgetContentVisuals.CardHeading(widget.Kind, bounds.Width, WidgetCornerRadius);
-            WidgetText(graphics, widget.DisplayTitle, new(bounds.X + (float)heading.X, bounds.Y,
-                (float)heading.Width, (float)heading.Height), utilityTitle ? muted : text, utilityTitle ? 12 : 13, bold: true);
+            var left = bounds.X + (float)heading.X;
+            var offset = 0f;
+            if (widget.Kind is DesktopWidgetKind.Note or DesktopWidgetKind.Network or DesktopWidgetKind.Performance)
+            {
+                var (icon, tone) = widget.Kind switch
+                {
+                    DesktopWidgetKind.Note => (TablerRuntimeIcon.Pencil, "content-source"),
+                    DesktopWidgetKind.Network => (TablerRuntimeIcon.Network, "content-network"),
+                    _ => (TablerRuntimeIcon.Gauge, "content-memory")
+                };
+                TablerRuntimeIcons.Draw(graphics, icon, new(left, bounds.Y + 1, 16, (float)heading.Height), ContentTone(tone, text), 15);
+                offset = 21;
+            }
+            WidgetText(graphics, widget.DisplayTitle, new(left + offset, bounds.Y + 1,
+                (float)heading.Width - offset, (float)heading.Height), text, 13, bold: true);
         }
         if (widget.Kind == DesktopWidgetKind.Weather) DrawWeatherLocationButton(graphics, widget, text, accent);
         var body = WidgetBodyRectangle(widget);
@@ -210,7 +265,8 @@ internal abstract partial class WidgetSurfaceController
         body = CalendarBodyRectangle(widget);
         var month = WidgetMonth(widget);
         var header = GetCalendarHeaderLayout(widget);
-        WidgetText(graphics, month.ToString("yyyy.MM", CultureInfo.InvariantCulture), header.Title, text, 12.5f, true);
+        WidgetText(graphics, month.ToString("yyyy.MM", CultureInfo.InvariantCulture), header.Title,
+            Mix(text, accent, .65), 12.5f, true);
         foreach (var button in new[] { header.Previous, header.Today, header.Next })
         {
             var hovered = button == _hoveredCalendarButton;
@@ -256,13 +312,12 @@ internal abstract partial class WidgetSurfaceController
     {
         using var widgetView = EnterWidgetView();
         var value = DesktopWidgets.NormalizeText(widget.Text);
-        var footer = "点击编辑 · 自动保存";
         if (string.IsNullOrWhiteSpace(value)) value = "点击这里，写下第一条记录…";
         if (!_noteTextVisuals.TryGetValue(widget.Id, out var visual)) _noteTextVisuals[widget.Id] = visual = new();
         _widgetScroll[widget.Id] = visual.Draw(graphics, value, NoteFieldRectangle(widget), text,
             _widgetScroll.GetValueOrDefault(widget.Id), insets: new System.Windows.Thickness(8, 6, 8, 6));
-        DrawContentIcon(graphics, "content-source", new(body.X, body.Bottom - 17, 14, 14));
-        WidgetText(graphics, footer, new(body.X + 20, body.Bottom - 18, body.Width - 20, 18), muted, 11.333f);
+        if (_hoveredWidgetId == widget.Id)
+            WidgetText(graphics, "点击编辑 · 自动保存", new(body.X, body.Bottom - 18, body.Width, 18), muted, 11);
     }
 
     protected void DrawWeatherWidget(Graphics graphics, DesktopWidget widget, RectangleF body, Color text, Color muted)

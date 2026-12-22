@@ -34,9 +34,12 @@
   更新链依赖 HTTPS + `SHA256SUMS.txt` 校验完整性，签名只作提示不拦截。若未来
   配置了 `SIGNING_CERTIFICATE_BASE64` / `SIGNING_CERTIFICATE_PASSWORD` secret，
   workflow 会自动签名并做完整签名校验。
-- 版本号需要**手动同步到两处**，发布提交里都要改：
-  - `CrabDesk.WinUI/CrabDesk.WinUI.csproj` 的 `<Version>`
+- 正式版发布提交需同步以下版本号：
+  - `CrabDesk.Host/CrabDesk.Host.csproj` 的 `<Version>`
   - `CrabDesk.Bootstrapper/CrabDesk.Bootstrapper.csproj` 的 `<Version>`
+  - `CrabDesk.Settings/package.json` 和 `package-lock.json` 的应用版本
+  - `CrabDesk.Settings/src-tauri/` 下 `Cargo.toml`、`Cargo.lock` 的应用版本和 `tauri.conf.json` 的 `version`
+- 只维护 Tauri 设置界面。旧 WinUI 项目保留作历史参考，不更新版本号，也不参与发布。
 - tag 格式为 `v` + 版本号（如 `v20260913.01`），只有匹配 `v*.*` 的 tag 才会触发发布。
 
 ---
@@ -45,7 +48,7 @@
 
 ### 第 1 步：准备发布提交
 
-1. 改两个 csproj 的 `<Version>`（见上）。
+1. 同步宿主和安装器版本，正式版同时更新 Tauri 设置版本（见上）。
 2. 在 `CHANGELOG.md` 顶部追加新版本章节，注明对比基准（线上最新版本号 + commit）。
 3. 新建 `docs/releases/v<版本号>.md` 发布说明。规则：
    - 内容与 CHANGELOG 对应章节一致，语言为中文；
@@ -63,10 +66,9 @@ git push origin v20260913.01
 `release.yml` 会依次执行：
 
 1. 校验 tag 格式与发布配置
-2. `dotnet restore` + `dotnet test`（CrabDesk.Tests 与 CrabDesk.Bootstrapper.Tests；
-   WinUI 测试因 CI headless 崩溃不在 CI 运行，本地发布前自行跑全量）
-3. `build/publish.ps1` 发布 framework-dependent 的 WinUI（win-x64）
-4. 签名应用 exe（仅当配置了签名证书 secret）
+2. 用锁文件构建并测试 React 与 Tauri，运行 Core、Bootstrapper 和无需桌面的宿主回归测试。
+3. `build/publish.ps1` 发布 win-x64 宿主和 `settings\CrabDesk.Settings.exe`，检查依赖与残留的 PRI、XBF。
+4. 配置签名证书后同时签名宿主和设置程序。
 5. `build/build-installer.ps1`（Inno Setup）生成 `CrabDesk-Payload-x64.exe` 并签名
 6. `build/publish-bootstrapper.ps1` 生成 `CrabDesk-Setup-x64.exe` 并签名
 7. 仅当配置了证书：校验 Authenticode 签名、时间戳、证书一致性
@@ -91,13 +93,11 @@ gh release view v20260913.01                    # 确认资产齐全
 
 ## 4. 已知问题与绕行方案
 
-### ⚠ `CrabDesk.WinUI.Tests` 在 CI 上挂起（已从 CI 排除）
+### 桌面回归测试
 
-自 2026-08-30 起，`CrabDesk.WinUI.Tests` 的 test host 在 GitHub Actions runner 上
-崩溃或挂起（无桌面环境，60 秒无活动触发 blame hang dump）。CI 与 release
-workflow 的测试步骤已改为只跑 `CrabDesk.Tests` 和 `CrabDesk.Bootstrapper.Tests`；
-**发布前应在本地跑全量** `dotnet test CrabDesk.sln -c Release`（WinUI 测试本地正常）。
-待定位根因（疑似需要桌面会话的用例）后恢复 CI 全量并删除本节。
+CI 只运行 `CrabDesk.Runtime.Tests` 中的命令、工作区、快捷方式刷新和动画数学测试。发布前在独立的 Windows 交互会话运行 `build/verify-all.ps1`。部分测试会操作真实桌面，请先阅读 [开发注意事项](DEVELOPMENT_NOTES.md)。单独构建应用时先运行 `build/build-settings.ps1 -Test`，再构建解决方案。
+
+在线安装器校验 [依赖清单](../installer/setup-dependencies.json) 中的 SHA-256。更新 WebView2 引导程序时，使用 [Microsoft 的分发说明](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) 获取安装包，核对 Microsoft 签名并固定最终下载地址与散列。引导程序版本与已安装的 WebView2 Runtime 版本独立。
 
 ### 应用内更新的签名策略
 

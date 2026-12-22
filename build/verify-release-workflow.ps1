@@ -60,6 +60,8 @@ $workflow = Get-Content -LiteralPath $workflowPath -Raw -Encoding UTF8
 $requiredFragments = @(
     "assert-release-configuration.ps1",
     "Sign application binaries",
+    "build-settings.ps1",
+    "settings\CrabDesk.Settings.exe",
     "Sign embedded payload",
     "Sign online setup",
     "Verify stable release signatures",
@@ -94,10 +96,8 @@ if ($bootstrapperPublisher.IndexOf("resolve-setup-dependencies.ps1", [System.Str
 if (-not (Test-Path -LiteralPath $dependencyManifestPath)) {
     throw "Pinned setup dependency manifest was not found: $dependencyManifestPath"
 }
-[xml]$winUiProject = Get-Content -LiteralPath (Join-Path $root "CrabDesk.WinUI\CrabDesk.WinUI.csproj") -Raw -Encoding UTF8
-$runtimeReference = @($winUiProject.Project.ItemGroup.PackageReference |
-    Where-Object { $_.Include -eq "Microsoft.WindowsAppSDK.Runtime" })[0]
-& $dependencyResolverPath -WindowsAppRuntimeVersion ([string]$runtimeReference.Version) | Out-Null
+$resolved = & $dependencyResolverPath
+if (-not $resolved.WebView2Url -or -not $resolved.WebView2Sha256) { throw "WebView2 installer is missing." }
 
 if ($workflow.IndexOf("CrabDesk-Setup-Web-x64.exe", [System.StringComparison]::Ordinal) -ge 0) {
     throw "Release workflow still references the retired Web setup asset."

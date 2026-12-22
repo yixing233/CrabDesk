@@ -126,67 +126,21 @@ internal static class SetupPolicy
 
     internal static void StopRunningAppInstances(string? installPath = null)
     {
-        var targetNames = new[] { "CrabDesk.WinUI", "CrabDesk" };
-        foreach (var name in targetNames)
+        // Both hosts own this session-local event. Let the runtime save state and restore Explorer.
+        if (EventWaitHandle.TryOpenExisting(@"Local\CrabDesk.Exit", out var signal))
         {
-            try
-            {
-                foreach (var proc in Process.GetProcessesByName(name))
-                {
-                    try
-                    {
-                        if (!proc.HasExited)
-                        {
-                            proc.Kill();
-                            proc.WaitForExit(1500);
-                        }
-                    }
-                    catch
-                    {
-                    }
-                    finally
-                    {
-                        proc.Dispose();
-                    }
-                }
-            }
-            catch
-            {
-            }
+            using (signal) signal.Set();
         }
-
-        if (!string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
+        if (!Mutex.TryOpenExisting(@"Local\CrabDesk.SingleInstance", out var mutex)) return;
+        using (mutex)
         {
             try
             {
-                var fullInstall = Path.GetFullPath(installPath).TrimEnd('\\', '/');
-                foreach (var proc in Process.GetProcesses())
-                {
-                    try
-                    {
-                        var mainModulePath = proc.MainModule?.FileName;
-                        if (!string.IsNullOrWhiteSpace(mainModulePath) &&
-                            mainModulePath.StartsWith(fullInstall, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (!proc.HasExited)
-                            {
-                                proc.Kill();
-                                proc.WaitForExit(1500);
-                            }
-                        }
-                    }
-                    catch
-                    {
-                    }
-                    finally
-                    {
-                        proc.Dispose();
-                    }
-                }
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(15)))
+                    throw new IOException("CrabDesk 尚未退出，请从托盘退出后重试。");
             }
-            catch
-            {
-            }
+            catch (AbandonedMutexException) { }
+            mutex.ReleaseMutex();
         }
     }
 }

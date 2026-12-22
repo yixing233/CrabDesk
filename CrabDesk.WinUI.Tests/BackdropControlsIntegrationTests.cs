@@ -1,10 +1,12 @@
 using System.Collections;
 using System.Drawing;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Xml.Linq;
 using CrabDesk.Core;
+using CrabDesk.Native;
 using CrabDesk.Runtime;
 using Windows.UI.Composition;
 using Xunit;
@@ -41,7 +43,7 @@ public sealed class BackdropControlsIntegrationTests
     {
         using var desktop = new System.Windows.Forms.Form();
         var monitor = Monitor(scale);
-        using var host = new DesktopAcrylicHost(desktop.Handle, [monitor], CrabDesk.WinUI.Services.AcrylicBlurEffects.CreateFactory);
+        using var host = new DesktopAcrylicHost(desktop.Handle, [monitor], AcrylicBlurFactory.CreateFactory);
         host.InitializeComposition();
         using var frame = DesktopLayerBitmapFactory.Create(200, 160);
         var boxId = Guid.NewGuid();
@@ -151,7 +153,7 @@ public sealed class BackdropControlsIntegrationTests
     {
         using var desktop = new System.Windows.Forms.Form();
         var monitor = Monitor(scale);
-        using var host = new DesktopAcrylicHost(desktop.Handle, [monitor], CrabDesk.WinUI.Services.AcrylicBlurEffects.CreateFactory);
+        using var host = new DesktopAcrylicHost(desktop.Handle, [monitor], AcrylicBlurFactory.CreateFactory);
         host.InitializeComposition();
         using var frame = DesktopLayerBitmapFactory.Create(200, 160);
         using (var graphics = Graphics.FromImage(frame)) graphics.Clear(Color.Transparent);
@@ -172,6 +174,54 @@ public sealed class BackdropControlsIntegrationTests
             foreach (var foreground in ((IDictionary)Get(host, "_foregrounds")!).Values)
                 Assert.Equal(1, ((SpriteVisual)Get(foreground!, "Visual")!).Opacity);
         }
+    });
+
+    [Fact]
+    public void MovingBetweenDisplaysUpdatesClipAndBlurWithoutReplacingTheBrush() => OnSta(() =>
+    {
+        using var desktop = new System.Windows.Forms.Form();
+        var primary = Monitor(1);
+        var left = new MonitorLayout
+        {
+            Id = "left", DeviceName = "left", DpiScale = 1.5,
+            Bounds = new(-800, 0, 800, 600), WorkArea = new(-800, 0, 800, 600),
+            PixelBounds = new(-1200, 0, 1200, 900), PixelWorkArea = new(-1200, 0, 1200, 900)
+        };
+        using var host = new DesktopAcrylicHost(desktop.Handle, [left, primary], AcrylicBlurFactory.CreateFactory);
+        host.InitializeComposition();
+        host.SetBlurStrength(75);
+        using var frame = DesktopLayerBitmapFactory.Create(400, 300);
+        var id = Guid.NewGuid();
+        var initial = new AcrylicBoxRegion(id, new(10, 20, 200, 160), 8);
+        host.PresentForeground(primary.Id, frame, Point.Empty, [initial]);
+        var boxes = (IDictionary)Get(host, "_boxes")!;
+        var box = boxes[id]!;
+        var visual = (SpriteVisual)Get(box, "Visual")!;
+        var clip = (CompositionRoundedRectangleGeometry)Get(box, "_geometry")!;
+        var brush = (CompositionEffectBrush)Get(box, "_blurBrush")!;
+
+        void Check(Vector3 offset, Vector2 size, float radius, float amount)
+        {
+            Assert.Single(boxes);
+            Assert.Same(box, boxes[id]);
+            Assert.Same(brush, Get(box, "_blurBrush"));
+            Assert.Equal(offset, visual.Offset);
+            Assert.Equal(size, visual.Size);
+            Assert.Equal(size, clip.Size);
+            Assert.Equal(new Vector2(radius), clip.CornerRadius);
+            Assert.Equal(CompositionGetValueStatus.Succeeded,
+                brush.Properties.TryGetScalar("BackdropBlur.BlurAmount", out var actual));
+            Assert.Equal(amount, actual, precision: 3);
+        }
+
+        Check(new(1210, 20, 0), new(200, 160), 8, 15);
+        host.PresentForeground(left.Id, frame, new(-1200, 0), [new(id, new(-1140, 30, 300, 240), 12, 1.5f)]);
+        host.PresentForeground(primary.Id, frame, Point.Empty, []);
+        Check(new(60, 30, 0), new(300, 240), 12, 22.5f);
+        host.PresentForeground(primary.Id, frame, Point.Empty, [initial]);
+        Check(new(1210, 20, 0), new(200, 160), 8, 15);
+        host.PresentForeground(primary.Id, frame, Point.Empty, []);
+        Assert.Empty(boxes);
     });
 
     [Fact]

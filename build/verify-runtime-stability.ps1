@@ -1,11 +1,13 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [int]$DurationSeconds = 900,
     [int]$SampleIntervalSeconds = 5,
     [int]$FilesPerFolder = 120
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 if ($DurationSeconds -lt 30) {
     throw "DurationSeconds must be at least 30."
 }
@@ -19,9 +21,6 @@ if ($FilesPerFolder -lt 20) {
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before running the stability test."
 }
 
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("CrabDesk.StabilityTest." + [Guid]::NewGuid().ToString("N"))
@@ -161,7 +160,7 @@ try {
 }
 finally {
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     if ($null -eq $previousDataDirectory) {
         Remove-Item Env:\CRABDESK_DATA_DIR -ErrorAction SilentlyContinue

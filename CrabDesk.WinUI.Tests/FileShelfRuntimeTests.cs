@@ -95,6 +95,7 @@ public sealed class FileShelfRuntimeTests
     public async Task AvailabilityRefreshChecksEffectivePathsAndRetainsMissingReferences()
     {
         using var fixture = new Fixture();
+        fixture.Widget.FileShelfFloating.Enabled = true;
         var source = fixture.Write("sample.txt", "sample");
         await fixture.Runtime.AddFileShelfFilesAsync(fixture.Widget, [source]);
         fixture.Runtime.SetFileShelfMode(fixture.Widget, WidgetFileShelfMode.Copy);
@@ -148,6 +149,7 @@ public sealed class FileShelfRuntimeTests
     public async Task InvalidCopyMetadataIsRetainedAndReportedWithoutInterruptingClearOrRefresh()
     {
         using var fixture = new Fixture();
+        fixture.Widget.FileShelfFloating.Enabled = true;
         fixture.Widget.FileShelfItems = [new() { OriginalPath = "C:\\sample.txt", Mode = WidgetFileShelfMode.Copy, StoredRelativePath = "../outside.txt" }];
         await fixture.Runtime.ClearFileShelfAsync(fixture.Widget);
         var item = Assert.Single(fixture.Widget.FileShelfItems);
@@ -181,15 +183,15 @@ public sealed class FileShelfRuntimeTests
     [Theory]
     [InlineData(WidgetFileShelfMode.Reference)]
     [InlineData(WidgetFileShelfMode.Copy)]
-    public void DropPreviewAlwaysReportsCopyAndDoesNotAlterSourceState(WidgetFileShelfMode mode) => OnSta(() =>
+    public void FormerDesktopShelfBoundsNeverInterceptFileDrops(WidgetFileShelfMode mode) => OnSta(() =>
     {
         using var fixture = new Fixture();
         fixture.Widget.FileShelfMode = mode;
         using var surface = new DesktopBoxForm(fixture.Runtime, fixture.Monitor);
         var data = new Forms.DataObject(); data.SetData(Forms.DataFormats.FileDrop, new[] { "C:\\sample.txt" });
         var args = new Forms.DragEventArgs(data, 0, 0, 0, Forms.DragDropEffects.Move | Forms.DragDropEffects.Copy, Forms.DragDropEffects.None);
-        Assert.True((bool)Call(surface, "TryHandleFileShelfDragOver", args, new PointF(60, 100))!);
-        Assert.Equal(Forms.DragDropEffects.Copy, args.Effect);
+        Assert.False((bool)Call(surface, "TryHandleFileShelfDragOver", args, new PointF(60, 100))!);
+        Assert.Equal(Forms.DragDropEffects.None, args.Effect);
         Assert.Empty(fixture.Widget.FileShelfItems);
         fixture.Widget.FileShelfBusy = true;
         Call(surface, "TryHandleFileShelfDragOver", args, new PointF(60, 100));
@@ -197,14 +199,14 @@ public sealed class FileShelfRuntimeTests
     });
 
     [Fact]
-    public void OwnShelfDropIsRejectedAndUnknownLocationsContinueToNormalDropRouting() => OnSta(() =>
+    public void FilesDraggedFromFloatingWindowContinueToNormalDesktopDropRouting() => OnSta(() =>
     {
         using var fixture = new Fixture();
         using var surface = new DesktopBoxForm(fixture.Runtime, fixture.Monitor);
         var data = new Forms.DataObject(); data.SetData(Forms.DataFormats.FileDrop, new[] { "C:\\sample.txt" });
         data.SetData(DesktopBoxForm.FileShelfDragFormat, fixture.Widget.Id.ToString("D"));
         var args = new Forms.DragEventArgs(data, 0, 0, 0, Forms.DragDropEffects.Copy, Forms.DragDropEffects.None);
-        Assert.True((bool)Call(surface, "TryHandleFileShelfDragOver", args, new PointF(60, 100))!);
+        Assert.False((bool)Call(surface, "TryHandleFileShelfDragOver", args, new PointF(60, 100))!);
         Assert.Equal(Forms.DragDropEffects.None, args.Effect);
         Assert.False((bool)Call(surface, "TryHandleFileShelfDragOver", args, new PointF(800, 600))!);
     });
@@ -270,7 +272,7 @@ public sealed class FileShelfRuntimeTests
     [InlineData(DesktopWidgetSize.Medium, 1.5)]
     [InlineData(DesktopWidgetSize.Large, 1)]
     [InlineData(DesktopWidgetSize.Large, 1.5)]
-    public void EnlargedTextAndScrolledRowsKeepFileHitTargetsAligned(DesktopWidgetSize size, double fontScale) => OnSta(() =>
+    public void FormerShelfRowsDoNotConsumeDesktopScrolling(DesktopWidgetSize size, double fontScale) => OnSta(() =>
     {
         using var fixture = new Fixture();
         fixture.Widget.Size = size;
@@ -282,23 +284,19 @@ public sealed class FileShelfRuntimeTests
         using var surface = new DesktopBoxForm(fixture.Runtime, fixture.Monitor);
         var layout = DesktopBoxForm.GetFileShelfLayout(fixture.Widget);
         var first = new PointF(layout.List.X + 40, layout.List.Y + layout.RowHeight / 2);
-        Assert.Equal(fixture.Widget.FileShelfItems[0], Call(surface, "FileShelfItemAt", fixture.Widget, first));
-        Call(surface, "TryScrollWidget", first, -120);
         for (var row = 0; row < layout.Rows; row++)
-            Assert.Equal(fixture.Widget.FileShelfItems[row + 1], Call(surface, "FileShelfItemAt", fixture.Widget,
-                new PointF(first.X, layout.List.Y + (row + .5f) * layout.RowHeight)));
-        Assert.Null(Call(surface, "FileShelfItemAt", fixture.Widget, new PointF(first.X, layout.Footer.Y + 2)));
-        Assert.True(layout.List.Y + layout.Rows * layout.RowHeight <= layout.Footer.Y);
-        for (var index = 0; index < 12; index++) Call(surface, "TryScrollWidget", first, -120);
-        Assert.Equal(fixture.Widget.FileShelfItems[^1], Call(surface, "FileShelfItemAt", fixture.Widget,
-            new PointF(first.X, layout.List.Y + (layout.Rows - .5f) * layout.RowHeight)));
+        {
+            var point = new PointF(first.X, first.Y + row * layout.RowHeight);
+            Assert.False((bool)Call(surface, "TryScrollWidget", point, -120)!);
+            Assert.False((bool)Call(surface, "TryScrollWidget", point, 120)!);
+        }
     });
 
     [Theory]
     [InlineData(0)]
     [InlineData(8)]
     [InlineData(20)]
-    public void AddAndEmptyDropAreaUseActionCursorAndBusyStateBlocksClicks(double cornerRadius) => OnSta(() =>
+    public void FormerShelfControlsLeaveTheDesktopCursorAlone(double cornerRadius) => OnSta(() =>
     {
         using var fixture = new Fixture();
         fixture.Runtime.State.Settings.Appearance.CornerRadius = cornerRadius;
@@ -307,17 +305,16 @@ public sealed class FileShelfRuntimeTests
         var add = new PointF(layout.Add.X + 12, layout.Add.Y + 12);
         var empty = new PointF(layout.List.X + 40, layout.List.Y + 20);
         Call(surface, "HandleWidgetMouseMove", add);
-        Assert.Equal(Forms.Cursors.Hand, surface.Cursor);
+        Assert.Equal(Forms.Cursors.Default, surface.Cursor);
         Call(surface, "HandleWidgetMouseMove", empty);
-        Assert.Equal(Forms.Cursors.Hand, surface.Cursor);
+        Assert.Equal(Forms.Cursors.Default, surface.Cursor);
         fixture.Widget.FileShelfBusy = true;
         Call(surface, "HandleWidgetMouseMove", add);
-        Assert.Equal(Forms.Cursors.WaitCursor, surface.Cursor);
-        Assert.True((bool)Call(surface, "HandleFileShelfClick", fixture.Widget, empty)!);
+        Assert.Equal(Forms.Cursors.Default, surface.Cursor);
         Assert.Empty(fixture.Widget.FileShelfItems);
     });
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "CrabDesk.FileShelfRuntime", Guid.NewGuid().ToString("N"));
         public CrabDeskRuntime Runtime { get; } = (CrabDeskRuntime)RuntimeHelpers.GetUninitializedObject(typeof(CrabDeskRuntime));

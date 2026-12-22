@@ -109,53 +109,14 @@ public sealed class BootstrapperTests
     }
 
     [Theory]
-    [InlineData("1.8.260710003", "1.8.260710003", true)]
-    [InlineData("1.8.260710004", "1.8.260710003", true)]
-    [InlineData("1.8.260709999", "1.8.260710003", false)]
-    [InlineData("invalid", "1.8.260710003", false)]
-    public void WindowsAppRuntimeVersionPolicyComparesMinimum(string actual, string minimum, bool expected)
-    {
-        Assert.Equal(expected, DependencyDetector.IsSupportedPackageVersion(actual, Version.Parse(minimum)));
-    }
-
-    [Fact]
-    public void WindowsAppRuntimePackageSetAllowsServicedFrameworkWithBaselineDdlm()
-    {
-        var packages = new[]
-        {
-            new WindowsAppRuntimeDetector.Package("Microsoft.WindowsAppRuntime.1.8", Version.Parse("8000.946.1701.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("MicrosoftCorporationII.WinAppRuntime.Main.1.8", Version.Parse("8000.946.1701.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("MicrosoftCorporationII.WinAppRuntime.Singleton", Version.Parse("8002.4.0.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("Microsoft.WinAppRuntime.DDLM.8000.921.1539.0-x6", Version.Parse("8000.921.1539.0"), "X64", "Ok")
-        };
-
-        var result = WindowsAppRuntimeDetector.Evaluate(
-            packages,
-            "Microsoft.WindowsAppRuntime.1.8",
-            Version.Parse("8000.921.1539.0"));
-
-        Assert.True(result.IsInstalled, result.Details);
-    }
-
-    [Fact]
-    public void WindowsAppRuntimePackageSetRejectsMissingDdlmOrWrongArchitecture()
-    {
-        var packages = new[]
-        {
-            new WindowsAppRuntimeDetector.Package("Microsoft.WindowsAppRuntime.1.8", Version.Parse("8000.946.1701.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("MicrosoftCorporationII.WinAppRuntime.Main.1.8", Version.Parse("8000.946.1701.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("MicrosoftCorporationII.WinAppRuntime.Singleton", Version.Parse("8002.4.0.0"), "X64", "Ok"),
-            new WindowsAppRuntimeDetector.Package("Microsoft.WinAppRuntime.DDLM.8000.921.1539.0-x8", Version.Parse("8000.921.1539.0"), "X86", "Ok")
-        };
-
-        var result = WindowsAppRuntimeDetector.Evaluate(
-            packages,
-            "Microsoft.WindowsAppRuntime.1.8",
-            Version.Parse("8000.921.1539.0"));
-
-        Assert.False(result.IsInstalled);
-        Assert.Contains("DDLM", result.Details);
-    }
+    [InlineData(null, null, false)]
+    [InlineData("0.0.0.0", "", false)]
+    [InlineData("invalid", "0.0", false)]
+    [InlineData("129.0.2792.65", null, true)]
+    [InlineData(null, "130.0.1.2", true)]
+    [InlineData("0.0.0.0", "130.0.1.2", true)]
+    public void WebView2SupportsBothMachineAndPerUserInstallations(string? machine, string? user, bool installed)
+        => Assert.Equal(installed, WebView2Detector.IsPresent(machine, user));
 
     [Theory]
     [InlineData(1, 1)]

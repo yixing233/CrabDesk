@@ -1218,14 +1218,15 @@ public sealed class DesktopWidgetRuntimeTests
         {
             var widget = new DesktopWidget { Kind = kinds[index], MonitorId = monitor.Id, Size = DesktopWidgets.DefaultSize(kinds[index]), Text = "第一行\n第二行", Translation = "Translated text" };
             var (width, height) = DesktopWidgets.Dimensions(widget.Size);
-            widget.Bounds = new(20 + index % 2 * 400, 20 + index / 2 * 200, width, height);
+            // Leave space for the tall panel widgets above the old shelf position.
+            widget.Bounds = new(20 + index % 2 * 400, 20 + index / 2 * 340, width, height);
             widget.Tasks.Add(new() { Text = "可勾选的任务", IsCompleted = true });
             widget.Location = new("北京", "", "中国", 39.9, 116.4);
             widget.Weather = new(18, 10, 24, 2, DateTimeOffset.Now);
             runtime.State.Widgets.Add(widget);
         }
         using var surface = new DesktopBoxForm(runtime, monitor);
-        var canvasHeight = (int)Math.Ceiling(kinds.Length / 2d) * 200 + 20;
+        var canvasHeight = (int)Math.Ceiling(kinds.Length / 2d) * 340 + 20;
         using var bitmap = new Bitmap((int)(820 * scale), (int)(canvasHeight * scale));
         using var graphics = Graphics.FromImage(bitmap);
         graphics.Clear(Color.Magenta);
@@ -1233,7 +1234,9 @@ public sealed class DesktopWidgetRuntimeTests
         surface.RenderOnIconLayer(graphics, new RectangleF(0, 0, 820, canvasHeight));
         foreach (var widget in runtime.State.Widgets)
         {
-            Assert.NotEqual(Color.Magenta.ToArgb(), bitmap.GetPixel((int)((widget.Bounds.X + 10) * scale), (int)((widget.Bounds.Y + 40) * scale)).ToArgb());
+            var pixel = bitmap.GetPixel((int)((widget.Bounds.X + 10) * scale), (int)((widget.Bounds.Y + 40) * scale)).ToArgb();
+            if (widget.Kind == DesktopWidgetKind.FileShelf) Assert.Equal(Color.Magenta.ToArgb(), pixel);
+            else Assert.NotEqual(Color.Magenta.ToArgb(), pixel);
         }
         Assert.Equal(Color.Magenta.ToArgb(), bitmap.GetPixel((int)(10 * scale), (int)(10 * scale)).ToArgb());
     });

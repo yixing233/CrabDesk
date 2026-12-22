@@ -22,6 +22,7 @@
     <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <InternalsVisibleTo Include="CrabDesk.WinUI.Tests" />
+    <InternalsVisibleTo Include="CrabDesk.Runtime.Tests" />
     <InternalsVisibleTo Include="CrabDesk.Tests" />
   </ItemGroup>
 

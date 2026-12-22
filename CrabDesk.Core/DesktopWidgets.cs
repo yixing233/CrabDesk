@@ -4,7 +4,7 @@ namespace CrabDesk.Core;
 
 public enum DesktopWidgetKind { Clock, Calendar, Note, Todo, Translation, Weather, Performance, Network, ControlCenter, Lyrics, FileShelf }
 // Zero keeps widgets from older configurations on the desktop.
-public enum WidgetPlacement { Desktop = 0, Center = 1 }
+public enum WidgetPlacement { Desktop = 0, Center = 1, Floating = 2 }
 public enum DesktopWidgetSize
 {
     Small, Medium, Wide, Large, Compact, Landscape, Custom,
@@ -34,7 +34,13 @@ public sealed class DesktopWidget
     public string Title { get; set; } = string.Empty;
     public string MonitorId { get; set; } = string.Empty;
     // Placement and center order never change the saved desktop monitor or bounds.
-    public WidgetPlacement Placement { get; set; } = WidgetPlacement.Desktop;
+    // Legacy shelves can have either saved placement. Only their floating window owns a surface.
+    private WidgetPlacement _placement;
+    public WidgetPlacement Placement
+    {
+        get => Kind == DesktopWidgetKind.FileShelf ? WidgetPlacement.Floating : _placement;
+        set => _placement = value == WidgetPlacement.Floating ? WidgetPlacement.Desktop : value;
+    }
     public int CenterOrder { get; set; }
     public LayoutRect Bounds { get; set; } = new(32, 32, 180, 180);
     public DesktopWidgetSize Size { get; set; } = DesktopWidgetSize.Medium;
@@ -428,6 +434,7 @@ public static class DesktopWidgets
         if (monitors.Count == 0) return;
         foreach (var widget in state.Widgets)
         {
+            if (widget.Placement == WidgetPlacement.Floating) continue;
             var monitor = monitors.FirstOrDefault(m => string.Equals(m.Id, widget.MonitorId, StringComparison.OrdinalIgnoreCase))
                 ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
             widget.MonitorId = monitor.Id;

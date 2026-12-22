@@ -30,10 +30,12 @@ public sealed partial class CrabDeskRuntime
         _widgetCenter?.RefreshTheme();
     }
 
-    internal bool IsWidgetActive(DesktopWidget widget) => !_disposed &&
-        (widget.Placement == WidgetPlacement.Center
-            ? State.Settings.WidgetCenter.Enabled && IsWidgetCenterVisible
-            : !IsPaused);
+    internal bool IsWidgetActive(DesktopWidget widget) => !_disposed && widget.Placement switch
+    {
+        WidgetPlacement.Center => State.Settings.WidgetCenter.Enabled && IsWidgetCenterVisible,
+        WidgetPlacement.Floating => widget.FileShelfFloating.Enabled,
+        _ => !IsPaused
+    };
 
     private bool HasActiveWidgets => State.Widgets.Any(IsWidgetActive);
 
@@ -115,6 +117,8 @@ public sealed partial class CrabDeskRuntime
 
     public DesktopWidget AddWidgetToCenter(DesktopWidgetKind kind)
     {
+        if (kind == DesktopWidgetKind.FileShelf)
+            throw new InvalidOperationException("文件中转站仅支持全局悬浮窗。");
         if (_disposed || !State.Settings.WidgetCenter.Enabled)
             throw new InvalidOperationException("请先开启组件中心。");
         var widget = AddWidget(kind, null, WidgetPlacement.Center);
@@ -125,7 +129,7 @@ public sealed partial class CrabDeskRuntime
     public void MoveWidgetToCenter(DesktopWidget widget)
     {
         if (_disposed || !State.Settings.WidgetCenter.Enabled || !State.Widgets.Contains(widget) ||
-            widget.Placement == WidgetPlacement.Center) return;
+            widget.Placement != WidgetPlacement.Desktop) return;
         DismissDesktopWidgetInput();
         widget.CenterOrder = State.Widgets.Count(w => w.Placement == WidgetPlacement.Center);
         widget.Placement = WidgetPlacement.Center;
@@ -135,7 +139,7 @@ public sealed partial class CrabDeskRuntime
 
     public void MoveWidgetToDesktop(DesktopWidget widget)
     {
-        if (_disposed || !State.Widgets.Contains(widget) || widget.Placement == WidgetPlacement.Desktop) return;
+        if (_disposed || !State.Widgets.Contains(widget) || widget.Placement != WidgetPlacement.Center) return;
         DismissDesktopWidgetInput();
         var monitor = Monitors.FirstOrDefault(m => m.Id == widget.MonitorId) ??
             Monitors.FirstOrDefault(m => m.IsPrimary) ?? Monitors.FirstOrDefault();

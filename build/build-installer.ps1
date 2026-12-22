@@ -1,18 +1,22 @@
 param(
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$ArtifactSet,
     [string]$Version = "",
     [string]$IsccPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$publishDirectory = Join-Path $root "artifacts\publish\win-x64"
+$artifacts = Join-Path $root "artifacts"
+if ($ArtifactSet) { $artifacts = Join-Path $artifacts $ArtifactSet }
+$publishDirectory = Join-Path $artifacts "publish\win-x64"
 $scriptPath = Join-Path $root "installer\CrabDesk.iss"
-if (-not (Test-Path -LiteralPath (Join-Path $publishDirectory "CrabDesk.WinUI.exe"))) {
+if (-not (Test-Path -LiteralPath (Join-Path $publishDirectory "CrabDesk.exe")) -or
+    -not (Test-Path -LiteralPath (Join-Path $publishDirectory "settings\CrabDesk.Settings.exe"))) {
     throw "Published CrabDesk files were not found. Run .\build\publish.ps1 first."
 }
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    [xml]$project = Get-Content -LiteralPath (Join-Path $root "CrabDesk.WinUI\CrabDesk.WinUI.csproj") -Raw -Encoding UTF8
+    [xml]$project = Get-Content -LiteralPath (Join-Path $root "CrabDesk.Host\CrabDesk.Host.csproj") -Raw -Encoding UTF8
     $Version = @($project.Project.PropertyGroup.Version | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })[0]
 }
 if ($Version -notmatch '^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|\d{8}\.\d{2})$') {
@@ -32,10 +36,10 @@ if (-not $iscc) {
     throw "Inno Setup 6 ISCC.exe was not found."
 }
 
-$installerDirectory = Join-Path $root "artifacts\installer"
+$installerDirectory = Join-Path $artifacts "installer"
 [System.IO.Directory]::CreateDirectory($installerDirectory) | Out-Null
 
-& $iscc "/DMyAppVersion=$Version" "/DOutputDir=$installerDirectory" "/DOutputBaseFilename=CrabDesk-Payload-x64" $scriptPath
+& $iscc "/DMyPublishPath=$publishDirectory" "/DMyAppVersion=$Version" "/DOutputDir=$installerDirectory" "/DOutputBaseFilename=CrabDesk-Payload-x64" $scriptPath
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
 }

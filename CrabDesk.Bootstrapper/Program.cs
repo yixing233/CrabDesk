@@ -94,7 +94,7 @@ internal static class Program
                 var exitCode = RunInstaller(
                     dependencyPath,
                     dependency.SilentArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                    elevate: dependency.Kind != SetupDependencyKind.WindowsAppRuntime);
+                    elevate: dependency.Kind != SetupDependencyKind.WebView2);
                 if (!SetupPolicy.IsSuccessfulInstallerExitCode(exitCode))
                 {
                     throw new InvalidOperationException(
@@ -189,11 +189,6 @@ internal static class Program
             throw new InvalidDataException("DotNetDesktopMinimumVersion 格式无效。");
         }
 
-        if (!Version.TryParse(GetRequiredMetadata(metadata, "WindowsAppRuntimeMinimumVersion"), out var windowsAppRuntimeVersion))
-        {
-            throw new InvalidDataException("WindowsAppRuntimeMinimumVersion 格式无效。");
-        }
-
         return
         [
             new SetupDependency(
@@ -214,14 +209,12 @@ internal static class Program
                 MinimumVersion: dotNetDesktopVersion,
                 RequiredMajorVersion: 8),
             new SetupDependency(
-                SetupDependencyKind.WindowsAppRuntime,
-                "Windows App SDK 1.8 Runtime x64",
-                RequiredUri(metadata, "WindowsAppRuntimeInstallerUrl"),
-                GetRequiredMetadata(metadata, "WindowsAppRuntimeInstallerSha256"),
-                "windowsappruntimeinstall-x64.exe",
-                "--quiet --force",
-                MinimumVersion: windowsAppRuntimeVersion,
-                RequiredPackageName: "Microsoft.WindowsAppRuntime.1.8")
+                SetupDependencyKind.WebView2,
+                "Microsoft Edge WebView2 Runtime",
+                RequiredUri(metadata, "WebView2InstallerUrl"),
+                GetRequiredMetadata(metadata, "WebView2InstallerSha256"),
+                "MicrosoftEdgeWebview2Setup.exe",
+                "/silent /install")
         ];
     }
 
@@ -377,7 +370,7 @@ internal static class Program
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs",
             "CrabDesk",
-            "CrabDesk.WinUI.exe");
+            "CrabDesk.exe");
         if (File.Exists(candidate))
         {
             Process.Start(new ProcessStartInfo(candidate) { UseShellExecute = true });

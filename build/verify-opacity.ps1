@@ -1,9 +1,11 @@
 param(
-    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.WinUI.exe",
+    [string]$Executable = "..\artifacts\publish\win-x64\CrabDesk.exe",
     [string]$OutputPath = "..\artifacts\verification\opacity.png"
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "host-validation.ps1")
+Assert-CrabDeskStopped
 $exe = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Executable))
 $output = if ([System.IO.Path]::IsPathRooted($OutputPath)) {
     [System.IO.Path]::GetFullPath($OutputPath)
@@ -13,9 +15,6 @@ else {
 }
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "CrabDesk executable not found: $exe"
-}
-if (@(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw "Close the running CrabDesk instance before validating box opacity."
 }
 [System.IO.Directory]::CreateDirectory((Split-Path -Parent $output)) | Out-Null
 
@@ -194,10 +193,11 @@ try {
     $process = Start-Process -FilePath $exe -PassThru
     Start-Sleep -Seconds 7
     $process.Refresh()
-    if ($process.HasExited -or $process.MainWindowHandle -eq [IntPtr]::Zero) {
+    $settings = Get-CrabDeskSettingsWindow $process
+    if ($process.HasExited -or -not $settings) {
         throw "CrabDesk settings window was not available."
     }
-    [void][OpacityVerifier]::PostMessage($process.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    [void][OpacityVerifier]::PostMessage($settings.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
     Start-Sleep -Seconds 2
     Show-Desktop
 
@@ -275,7 +275,7 @@ finally {
         $capture.Dispose()
     }
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-CrabDeskValidationHost $process
     }
     if ($null -eq $previousDataDirectory) {
         Remove-Item Env:\CRABDESK_DATA_DIR -ErrorAction SilentlyContinue

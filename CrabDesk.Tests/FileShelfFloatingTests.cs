@@ -6,6 +6,28 @@ namespace CrabDesk.Tests;
 public sealed class FileShelfFloatingTests
 {
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public void LegacyShelvesOnlyUseFloatingPlacementAndKeepTheirFiles(int placement, bool enabled)
+    {
+        var widget = JsonSerializer.Deserialize<DesktopWidget>($$"""
+            {"Placement":{{placement}},"Kind":{{(int)DesktopWidgetKind.FileShelf}},
+             "FileShelfItems":[{"OriginalPath":"example.txt"}]}
+            """)!;
+        widget.FileShelfFloating.Enabled = enabled;
+        var state = new CrabDeskState { Widgets = [widget] };
+        DesktopWidgets.Normalize(state);
+        Assert.Equal(WidgetPlacement.Floating, widget.Placement);
+        Assert.Empty(WidgetCenterLayout.Arrange(state.Widgets, 640).Bounds);
+        var saved = JsonSerializer.Deserialize<DesktopWidget>(JsonSerializer.Serialize(widget))!;
+        Assert.Equal(widget.Id, saved.Id);
+        Assert.Equal(WidgetPlacement.Floating, saved.Placement);
+        Assert.Equal(enabled, saved.FileShelfFloating.Enabled);
+        Assert.Equal("example.txt", Assert.Single(saved.FileShelfItems).OriginalPath);
+    }
+
+    [Theory]
     [InlineData(FileShelfDockEdge.Left, 1)]
     [InlineData(FileShelfDockEdge.Right, 1.5)]
     [InlineData(FileShelfDockEdge.Top, 2)]

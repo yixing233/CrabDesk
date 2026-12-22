@@ -78,7 +78,7 @@ $findDesktop = [FreezeProbe.Native+EnumProc]{
 if ($script:desktopView -eq [IntPtr]::Zero) { throw 'SHELLDLL_DefView not found; no interactive desktop session?' }
 
 # A CrabDesk window that Explorer's desktop owns as a cross-process child.
-$crabProcessIds = @(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+$crabProcessIds = @(Get-Process -Name CrabDesk,CrabDesk.WinUI -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
 $script:crabChild = [IntPtr]::Zero
 if ($crabProcessIds.Count -gt 0) {
     $findCrabChild = [FreezeProbe.Native+EnumProc]{

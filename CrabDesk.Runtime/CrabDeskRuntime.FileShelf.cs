@@ -6,6 +6,7 @@ namespace CrabDesk.Runtime;
 
 public sealed partial class CrabDeskRuntime
 {
+    private FloatingFileShelves? _floatingFileShelves;
     private WidgetFileShelfStore? _fileShelfStore;
     private CancellationTokenSource? _fileShelfLifetime;
     private long _fileShelfLastRefresh;
@@ -49,12 +50,14 @@ public sealed partial class CrabDeskRuntime
         ScheduleSave();
     }
 
-    public async Task PickFileShelfFilesAsync(DesktopWidget widget)
+    public Task PickFileShelfFilesAsync(DesktopWidget widget) => PickFileShelfFilesAsync(widget, null);
+
+    internal async Task PickFileShelfFilesAsync(DesktopWidget widget, Forms.IWin32Window? owner)
     {
         if (!HasFileShelf(widget) || widget.FileShelfBusy) return;
         using var picker = new Forms.OpenFileDialog { Title = "添加文件到中转站", Multiselect = true, CheckFileExists = true,
             Filter = "所有文件 (*.*)|*.*", RestoreDirectory = true };
-        if (picker.ShowDialog() == Forms.DialogResult.OK) await AddFileShelfFilesAsync(widget, picker.FileNames);
+        if (picker.ShowDialog(owner) == Forms.DialogResult.OK) await AddFileShelfFilesAsync(widget, picker.FileNames);
     }
 
     public async Task AddFileShelfFilesAsync(DesktopWidget widget, IEnumerable<string> paths, CancellationToken cancellationToken = default)
@@ -150,7 +153,7 @@ public sealed partial class CrabDeskRuntime
     public async Task RefreshFileShelfAvailabilityAsync(bool force = false)
     {
         if (_disposed || _fileShelfRefreshing || !State.Widgets.Any(widget =>
-            widget.Kind == DesktopWidgetKind.FileShelf && (IsWidgetActive(widget) || widget.FileShelfFloating.Enabled))) return;
+            widget.Kind == DesktopWidgetKind.FileShelf && widget.FileShelfFloating.Enabled)) return;
         var now = Stopwatch.GetTimestamp();
         if (!force && _fileShelfLastRefresh != 0 && Stopwatch.GetElapsedTime(_fileShelfLastRefresh, now).TotalSeconds < 10) return;
         var widgets = State.Widgets.Where(widget => widget.Kind == DesktopWidgetKind.FileShelf && !widget.FileShelfBusy).ToArray();
@@ -184,8 +187,6 @@ public sealed partial class CrabDeskRuntime
     private void NotifyFileShelfVisuals(DesktopWidget widget)
     {
         if (!HasFileShelf(widget)) return;
-        _surfaceManager?.RefreshWidgets();
-        RefreshWidgetCenter();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

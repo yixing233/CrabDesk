@@ -212,7 +212,7 @@ function Get-CrabDeskHardwareSnapshot {
 
     $deadline = [DateTime]::UtcNow.AddSeconds($WaitSeconds)
     do {
-        $processes = @(Get-Process CrabDesk.WinUI -ErrorAction SilentlyContinue)
+        $processes = @(Get-Process -Name CrabDesk,CrabDesk.WinUI -ErrorAction SilentlyContinue)
         if ($processes.Count -eq 1) {
             $process = $processes[0]
             $process.Refresh()
@@ -226,7 +226,7 @@ function Get-CrabDeskHardwareSnapshot {
     } while ([DateTime]::UtcNow -lt $deadline)
 
     if ($processes.Count -ne 1) {
-        throw "Exactly one CrabDesk.WinUI process must be running; found $($processes.Count)."
+        throw "Exactly one CrabDesk process must be running; found $($processes.Count)."
     }
     if ($monitors.Count -eq 0) {
         throw "Windows did not report any active monitors."

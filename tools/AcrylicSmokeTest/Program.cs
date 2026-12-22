@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using CrabDesk.Core;
 using CrabDesk.Native;
 using CrabDesk.Runtime;
-using Microsoft.Graphics.Canvas.Effects;
 using Windows.UI.Composition;
 
 // Runs against in-memory boxes and an isolated data directory. --wallpaper
@@ -16,16 +15,6 @@ internal static class Program
     private static void Set(object target, string name, object value) => target.GetType().GetField(name, Hidden)!.SetValue(target, value);
     private static T Get<T>(object target, string name) => (T)target.GetType().GetField(name, Hidden)!.GetValue(target)!;
     private static void Call(object target, string name, params object[] args) => target.GetType().GetMethod(name, Hidden)!.Invoke(target, args);
-
-    private static CompositionEffectFactory CreateBlurFactory(Compositor compositor)
-    {
-        using var blur = new GaussianBlurEffect
-        {
-            Name = "BackdropBlur", BlurAmount = 0, BorderMode = EffectBorderMode.Hard,
-            Source = new CompositionEffectSourceParameter("Backdrop")
-        };
-        return compositor.CreateEffectFactory(blur, ["BackdropBlur.BlurAmount"]);
-    }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr LoadLibrary(string path);
@@ -107,6 +96,17 @@ internal static class Program
         var drag = args.Contains("--drag");
         var overlap = args.Contains("--overlap");
         var backgroundControls = args.Contains("--background-controls");
+        Func<Compositor, CompositionEffectFactory> createBlurFactory = AcrylicBlurFactory.CreateFactory;
+        if (args.Contains("--win2d"))
+        {
+#if COMPARE_WIN2D
+            createBlurFactory = Win2DBlurReference.CreateFactory;
+#else
+            Console.Error.WriteLine("Rebuild with -p:CompareWin2D=true to use --win2d.");
+            return 2;
+#endif
+        }
+        Console.WriteLine($"Factory: {createBlurFactory.Method.DeclaringType?.Name}");
         var previousCursor = Cursor.Position;
         var output = Path.Combine(Environment.GetEnvironmentVariable("PI_SCRATCH_DIR") ?? Path.GetTempPath(),
             "CrabDesk-AcrylicSmokeTest", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -153,7 +153,7 @@ internal static class Program
             Set(runtime, "<State>k__BackingField", state);
             Set(runtime, "<Items>k__BackingField", Array.Empty<DesktopItemRef>());
             Set(runtime, "<Monitors>k__BackingField", new[] { monitor });
-            Set(runtime, "<AcrylicBlurFactory>k__BackingField", (Func<Compositor, CompositionEffectFactory>)CreateBlurFactory);
+            Set(runtime, "<AcrylicBlurFactory>k__BackingField", createBlurFactory);
             var a = new DesktopBox { Title = "Acrylic A", MonitorId = "smoke", ExpandOnHover = true, Bounds = new(610 - pixelBounds.X, 275 - pixelBounds.Y, 320, 300) };
             var b = new DesktopBox { Title = "Acrylic B", MonitorId = "smoke", ExpandOnHover = true, Bounds = new(990 - pixelBounds.X, 275 - pixelBounds.Y, 320, 300) };
             a.Appearance.Opacity = b.Appearance.Opacity = 0.5;
@@ -171,7 +171,11 @@ internal static class Program
                 b.Title = "UPPER - KEEP SHARP";
                 b.Bounds = new(735 - pixelBounds.X, 235 - pixelBounds.Y, 320, 300);
             }
-            state.Boxes.AddRange([a, b]);
+            state.Boxes.Add(a);
+            if (backgroundControls)
+                state.Widgets.Add(new DesktopWidget { Kind = DesktopWidgetKind.Note, Title = "Acrylic note",
+                    MonitorId = monitor.Id, Bounds = b.Bounds, BackgroundMaterial = WidgetBackgroundMaterial.Acrylic });
+            else state.Boxes.Add(b);
             if (args.Contains("--manager"))
             {
                 if (wallpaper) throw new ArgumentException("Use --manager with the synthetic source.");
@@ -202,7 +206,7 @@ internal static class Program
                 }
                 return 0;
             }
-            using var host = new DesktopAcrylicHost(wallpaper ? DesktopHostService.FindDesktopView() : source.Handle, [monitor], CreateBlurFactory);
+            using var host = new DesktopAcrylicHost(wallpaper ? DesktopHostService.FindDesktopView() : source.Handle, [monitor], createBlurFactory);
             host.InitializeComposition();
             using var boxes = new DesktopBoxForm(runtime, monitor);
             boxes.SetAcrylicBackground(host.EffectsEnabled);
@@ -235,12 +239,26 @@ internal static class Program
             else host.ShowAtDesktop();
             boxes.Show();
             DesktopWindowTools.ShowAboveDesktop(boxes.Handle, host.AnchorHandle);
+            if (backgroundControls)
+            {
+                // STARTUPINFO may override the first top-level window's bounds.
+                // Pin both synthetic windows to the same physical pixels without activation.
+                foreach (var window in new Form[] { source, host })
+                {
+                    if (!SetWindowPos(window.Handle, new IntPtr(-1), pixelBounds.X, pixelBounds.Y,
+                        pixelBounds.Width, pixelBounds.Height, 0x0050))
+                        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                    Console.WriteLine($"{window.GetType().Name} bounds={window.Bounds} visible={IsWindowVisible(window.Handle)}");
+                }
+                source.Refresh();
+            }
             Console.WriteLine($"host effects={host.EffectsEnabled}; boxReady={DesktopWindowTools.IsDesktopSurfaceReady(boxes.Handle, host.AnchorHandle)}");
             var clock = System.Diagnostics.Stopwatch.StartNew();
             using var timer = new System.Windows.Forms.Timer { Interval = 50 };
             var stage = 0;
             Exception? validationError = null;
             var framePending = false;
+            var materials = new AcrylicMaterialProbe(output);
             var dragFrame = 0;
             var initialBounds = a.Bounds;
             timer.Tick += async (_, _) =>
@@ -252,20 +270,16 @@ internal static class Program
                     if (backgroundControls)
                     {
                         if (clock.Elapsed.TotalMilliseconds < 500 * (stage + 1)) return;
-                        var variants = new (int Blur, double Opacity)[] { (0, 0), (25, 0), (50, 0), (75, 0), (100, 0), (0, .25), (0, 1) };
-                        var variant = variants[stage];
-                        state.Settings.Appearance.AcrylicBlurStrength = variant.Blur;
-                        host.SetBlurStrength(variant.Blur);
-                        a.Appearance.BackgroundOpacity = b.Appearance.BackgroundOpacity = variant.Opacity;
+                        materials.Configure(stage, state, host);
                         if (!boxes.UpdateInteractionRegion()) throw new InvalidOperationException(boxes.LayerDiagnostic);
                         await host.WaitForCommitAsync();
                         DwmFlush();
-                        using var shot = new Bitmap(800, 460);
-                        using (var graphics = Graphics.FromImage(shot)) graphics.CopyFromScreen(570, 210, 0, 0, shot.Size);
-                        shot.Save(Path.Combine(output, $"blur-{variant.Blur}-opacity-{variant.Opacity * 100:0}.png"));
-                        var contrast = Enumerable.Range(80, 220).Average(x => Math.Abs(shot.GetPixel(x + 1, 180).G - shot.GetPixel(x, 180).G));
-                        Console.WriteLine($"blur={variant.Blur} opacity={variant.Opacity:P0} backgroundGradient={contrast:F3}");
-                        if (++stage == variants.Length) Application.ExitThread();
+                        if (materials.Measure(stage++, pixelBounds))
+                        {
+                            timer.Stop();
+                            await materials.CheckCenterAsync(pixelBounds);
+                            Application.ExitThread();
+                        }
                         return;
                     }
                     if (overlap)
@@ -407,6 +421,8 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("dwmapi.dll")]
     private static extern int DwmFlush();
     [DllImport("user32.dll")]

@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.5.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
+    <PackageReference Include="Moq" Version="4.20.72" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CrabDesk.Runtime\CrabDesk.Runtime.csproj" />
+    <ProjectReference Include="..\CrabDesk.Host\CrabDesk.Host.csproj" />
+    <!-- Share existing regression sources while the historical UI suite remains available separately. -->
+    <Compile Include="..\CrabDesk.WinUI.Tests\*.cs" Link="Regression\%(Filename)%(Extension)"
+             Exclude="..\CrabDesk.WinUI.Tests\AiClassificationPageLayoutTests.cs;
+                      ..\CrabDesk.WinUI.Tests\AiOrganizationWindowTests.cs;
+                      ..\CrabDesk.WinUI.Tests\AiTaskConversationTests.cs;
+                      ..\CrabDesk.WinUI.Tests\AiWorkbenchItemViewModelTests.cs;
+                      ..\CrabDesk.WinUI.Tests\AppearanceBorderSettingsTests.cs;
+                      ..\CrabDesk.WinUI.Tests\BackdropControlsIntegrationTests.cs;
+                      ..\CrabDesk.WinUI.Tests\BackupPreviewZoomMathTests.cs;
+                      ..\CrabDesk.WinUI.Tests\BoxesPageLayoutTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DesktopIconInteractionTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DesktopRefreshSortTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DesktopRuntimeDialogTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DesktopStallDiagnosticsSourceTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DesktopStartupTakeoverTests.cs;
+                      ..\CrabDesk.WinUI.Tests\DiagnosticsViewModelTests.cs;
+                      ..\CrabDesk.WinUI.Tests\FileShelfSettingsTests.cs;
+                      ..\CrabDesk.WinUI.Tests\IconHighlightCornerRadiusTests.cs;
+                      ..\CrabDesk.WinUI.Tests\OrganizationTargetRegressionTests.cs;
+                      ..\CrabDesk.WinUI.Tests\PreferenceFunctionalityTests.cs;
+                      ..\CrabDesk.WinUI.Tests\ShortcutArrowTests.cs;
+                      ..\CrabDesk.WinUI.Tests\ViewModelTests.cs;
+                      ..\CrabDesk.WinUI.Tests\WidgetCenterSettingsTests.cs;
+                      ..\CrabDesk.WinUI.Tests\WidgetColorIconUiTests.cs;
+                      ..\CrabDesk.WinUI.Tests\WidgetEditorInteractionTests.cs;
+                      ..\CrabDesk.WinUI.Tests\WidgetGalleryItemTests.cs;
+                      ..\CrabDesk.WinUI.Tests\WidgetMaterialRuntimeTests.cs" />
+  </ItemGroup>
+</Project>

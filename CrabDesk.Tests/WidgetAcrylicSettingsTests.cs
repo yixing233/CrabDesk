@@ -63,7 +63,7 @@ public sealed class WidgetAcrylicSettingsTests
             Assert.Equal(expected, WidgetAppearance.UsesAcrylic(widget, boxAcrylic, state.Settings.Appearance.WidgetAcrylic));
             state.Widgets.Clear();
             state.Widgets.Add(widget);
-            Assert.Equal(expected, WidgetAppearance.RequiresAcrylic(state));
+            Assert.Equal(kind == DesktopWidgetKind.FileShelf ? boxAcrylic : expected, WidgetAppearance.RequiresAcrylic(state));
         }
     }
 
