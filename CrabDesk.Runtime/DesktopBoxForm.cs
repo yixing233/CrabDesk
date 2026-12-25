@@ -41,7 +41,6 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     // about fourteen frames, which is what makes the travel read as motion
     // rather than as a few large steps. The floor matters for the same reason:
     // 60 ms could only ever be four frames, so short distances snapped.
-    private const int BoxHeightAnimationMilliseconds = 220;
     private const int MinimumBoxHeightAnimationMilliseconds = 110;
     private const int DragRenderCoalesceMilliseconds = 16;
     private const float MappedFolderTabBarHeight = (float)DesktopItemLayoutEngine.TabBarHeight;
@@ -399,7 +398,9 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     private void RebuildBoxItemCache()
     {
         _boxItems.Clear();
-        foreach (var box in DesktopBoxes)
+        var boxes = DesktopBoxes;
+        ArrangeCompactHeaders(boxes, _compactOffsets, ShowCollapsedDetails);
+        foreach (var box in boxes)
         {
             _boxItems[box.Id] = _runtime.GetItemsForBox(box.Id);
         }
@@ -781,11 +782,11 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
 
     internal static TimeSpan CalculateBoxHeightAnimationDuration(
         double remainingDistance,
-        double fullDistance) =>
+        double fullDistance, bool opening = false) =>
         AnimationMath.ScaleDurationByDistance(
             remainingDistance,
             fullDistance,
-            TimeSpan.FromMilliseconds(BoxHeightAnimationMilliseconds),
+            TimeSpan.FromMilliseconds(opening ? DesktopMotion.OpenBoxMs : DesktopMotion.CloseBoxMs),
             TimeSpan.FromMilliseconds(MinimumBoxHeightAnimationMilliseconds));
 
     internal bool IsMarqueeSelectionActive => _selectionBox is not null;
@@ -1347,14 +1348,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             var geometry = _boxes.FirstOrDefault(box => box.Box.Id == animatedBoxId);
             if (geometry is not null)
             {
-                if (!DrawHeightAnimationVisualCache(graphics, geometry, clipBounds))
-                {
-                    DrawBox(
-                        graphics,
-                        geometry,
-                        clipBounds,
-                        includeItemHoverFeedback: false);
-                }
+                DrawBox(graphics, geometry, clipBounds, includeItemHoverFeedback: false);
             }
         }
 
@@ -1398,9 +1392,11 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     /// boxes through the same compositor path so normal WinForms painting
     /// cannot be visually bypassed by that sibling surface.
     /// </summary>
-    private bool PresentLayer()
+    private bool PresentLayer() => PresentLayerCore(heightFrame: false);
+
+    private bool PresentLayerCore(bool heightFrame)
     {
-        if (!_desktopAttached)
+        if (_resourcesDisposed || !_desktopAttached)
         {
             return false;
         }
@@ -1418,6 +1414,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         _presentingLayer = true;
         try
         {
+            // Any ordinary repaint can change content beneath an expanding box.
+            if (!heightFrame) ReleaseAcrylicAnimationCache();
             _paintCount++;
             if (!_isCompositedByIconSurface)
             {
@@ -1451,6 +1449,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             if (acrylicRegions is { Length: 0 } && !DesktopWidgetItems.Any() && _acrylicEmptyFramePresenter is not null)
             {
                 _acrylicEmptyFramePresenter();
+                ReleaseAcrylicAnimationCache();
                 _acrylicFrameBitmap?.Dispose();
                 _acrylicFrameBitmap = null;
                 _lastPresentDiagnostic = "empty acrylic foreground";
@@ -1461,7 +1460,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             var bitmap = transientBitmap ?? GetAcrylicFrameBitmap();
             if (_usesAcrylicBackground && _acrylicFramePresenter is not null)
             {
-                PaintAcrylicFrame(bitmap);
+                if (!heightFrame || !TryPaintAcrylicAnimation(bitmap))
+                    PaintAcrylicFrame(bitmap);
             }
             else
             using (var graphics = Graphics.FromImage(bitmap))
@@ -1537,6 +1537,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         }
         catch (Exception exception)
         {
+            ReleaseAcrylicAnimationCache();
             _lastPresentSucceeded = false;
             _lastPresentDiagnostic = $"Desktop box rendering failed: {exception.Message}";
             DiagnosticLog.Error(
@@ -1597,6 +1598,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             ClearTabTransitions();
             _boxText.Dispose();
+            ReleaseAcrylicAnimationCache();
             _acrylicFrameBitmap?.Dispose();
             _acrylicFrameBitmap = null;
             _acrylicPartialFramePresenter = null;
@@ -1943,11 +1945,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     protected override bool UpdateWindowRegion()
     {
         var desktopBoxes = DesktopBoxes.ToArray();
-        var currentRectangles = desktopBoxes.Select(box => new LayoutRect(
-            box.Bounds.X,
-            box.Bounds.Y,
-            box.Bounds.Width,
-            GetInteractionBoxHeight(box))).Concat(DesktopWidgetItems.Select(widget => widget.Bounds)).ToArray();
+        var currentRectangles = desktopBoxes.Select(box => VisualBoxBounds(box, GetInteractionBoxHeight(box)))
+            .Concat(DesktopWidgetItems.Select(widget => widget.Bounds)).ToArray();
         _lastWindowRegionRectangles = currentRectangles;
 
         // Desktop child windows are composed as siblings beneath
@@ -1964,7 +1963,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         if (IsHandleCreated && !DesktopWindowTools.ApplyRoundedRegion(
                 Handle,
                 currentRectangles.Select((bounds, index) => (bounds,
-                    index < desktopBoxes.Length ? _runtime.State.Settings.Appearance.CornerRadius : WidgetCornerRadius)),
+                    index < desktopBoxes.Length ? BoxRadius(desktopBoxes[index], bounds.Height) : WidgetCornerRadius)),
                 _scale,
                 out var regionDiagnostic,
                 redraw: !UsesLayeredPresentation))
@@ -2137,11 +2136,24 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         int SkinStamp,
         IconSkinKind Kind);
 
-    private sealed record BoxHeightAnimation(
+    internal sealed record BoxHeightAnimation(
         double FromHeight,
         double ToHeight,
         long StartedTimestamp,
-        TimeSpan Duration);
+        TimeSpan Duration)
+    {
+        private double InitialOpacity { get; init; } = ToHeight > FromHeight ? 0 : 1;
+
+        internal BoxHeightAnimation ContinueFrom(DesktopBox box, BoxHeightAnimation? previous) =>
+            previous is null ? this : this with { InitialOpacity = previous.ContentOpacity(box, FromHeight) };
+
+        public double ContentOpacity(DesktopBox box, double height)
+        {
+            if (ToHeight < FromHeight) return InitialOpacity;
+            var reveal = DesktopMotion.BoxReveal(height, box.Appearance.TitleBarHeight, box.Bounds.Height);
+            return Math.Max(InitialOpacity, DesktopMotion.BoxFade(reveal, .08, .56));
+        }
+    }
 
     private sealed record BoxHeightVisualCache(
         Bitmap Bitmap,

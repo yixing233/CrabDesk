@@ -194,8 +194,9 @@ public sealed class WidgetMonitorRuntimeTests
         var offTile = ControlCenterPresentation.Toggle(body, 1);
         var regions = new[]
         {
-            new LayoutRect(tile.X + (tile.Width - 18) / 2, tile.Y + 5, 18, 18),
-            new LayoutRect(offTile.X + (offTile.Width - 18) / 2, offTile.Y + 5, 18, 18),
+            // The standard four-action row places icons to the left of the titles.
+            new LayoutRect(tile.X + 8, tile.Y + 9, 14, 17),
+            new LayoutRect(offTile.X + 8, offTile.Y + 9, 14, 17),
             new LayoutRect(sliders.X + 26, sliders.Y, 48, 16),
             ControlCenterPresentation.VolumeMuteButton(body),
             new LayoutRect(media.X + 10, media.Y + 8, 100, 18),

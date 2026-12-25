@@ -16,14 +16,22 @@ internal sealed partial class DesktopBoxForm
         var height = GetVisualBoxHeight(box);
         var peers = _runtime.State.Boxes.Where(peer => peer.Id != box.Id &&
             string.Equals(peer.MonitorId, monitor.Id, StringComparison.OrdinalIgnoreCase))
-            .Select(peer => peer.Bounds with { Height = GetVisualBoxHeight(peer) })
+            .Select(peer => VisualBoxBounds(peer, GetVisualBoxHeight(peer)))
             .Concat(_runtime.State.Widgets.Where(peer => peer.Placement == WidgetPlacement.Desktop &&
                 string.Equals(peer.MonitorId, monitor.Id, StringComparison.OrdinalIgnoreCase)).Select(peer => peer.Bounds));
         // Use the visible title strip for a collapsed box, but keep enough
         // room for its stored expanded height so committing cannot jump it up.
-        var alignmentArea = area with { Height = Math.Max(height, area.Height - (bounds.Height - height)) };
-        var result = DesktopBoxAlignmentEngine.Calculate(bounds with { Height = height }, peers, alignmentArea);
-        var next = bounds with { X = result.Bounds.X, Y = result.Bounds.Y };
+        var visual = VisualBoxBounds(box, height);
+        var width = visual.Width;
+        var offset = visual.X - box.Bounds.X;
+        var alignmentArea = area with
+        {
+            X = area.X + offset,
+            Width = Math.Max(width, area.Width - (bounds.Width - width)),
+            Height = Math.Max(height, area.Height - (bounds.Height - height))
+        };
+        var result = DesktopBoxAlignmentEngine.Calculate(bounds with { X = bounds.X + offset, Height = height, Width = width }, peers, alignmentArea);
+        var next = bounds with { X = result.Bounds.X - offset, Y = result.Bounds.Y };
         var guidesChanged = SetBoxAlignmentGuides(result.Guides, monitor.Id);
         var moved = box.Bounds != next;
         ApplyBoxTransform(box, next);
@@ -36,7 +44,7 @@ internal sealed partial class DesktopBoxForm
                 string.Equals(peer.MonitorId, monitor.Id, StringComparison.OrdinalIgnoreCase)).Select(peer => peer.Bounds)
             .Concat(_runtime.State.Boxes.Where(peer =>
                 string.Equals(peer.MonitorId, monitor.Id, StringComparison.OrdinalIgnoreCase))
-                .Select(peer => peer.Bounds with { Height = GetVisualBoxHeight(peer) }));
+                .Select(peer => VisualBoxBounds(peer, GetVisualBoxHeight(peer))));
         var result = DesktopBoxAlignmentEngine.Calculate(bounds, peers, CrabDeskRuntime.WidgetWorkArea(monitor));
         widget.MonitorId = monitor.Id;
         widget.Bounds = result.Bounds;

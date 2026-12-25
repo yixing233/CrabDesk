@@ -49,7 +49,7 @@ internal sealed partial class DesktopBoxForm
     {
         if (!_tabTransitions.TryGetValue(box.Box.Id, out var transition))
             return GetSelectedTabBounds(box);
-        var eased = (float)AnimationMath.EaseOutSine(transition.Progress);
+        var eased = (float)DesktopMotion.Feedback(transition.Progress);
         var from = transition.FromIndicator;
         var to = transition.ToIndicator;
         return new RectangleF(from.X + (to.X - from.X) * eased, to.Y,

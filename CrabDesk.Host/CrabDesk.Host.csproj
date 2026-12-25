@@ -13,7 +13,7 @@
     <AssemblyName>CrabDesk</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <SettingsExecutable>$(MSBuildThisFileDirectory)..\CrabDesk.Settings\src-tauri\target\$(Configuration)\crabdesk-settings.exe</SettingsExecutable>
     <InformationalVersion>$(Version)</InformationalVersion>
     <RepositoryType>git</RepositoryType>

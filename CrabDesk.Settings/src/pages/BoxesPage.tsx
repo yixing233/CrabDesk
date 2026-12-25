@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Input, Modal, Select, Spin, Switch, Tag, Tooltip } from "antd";
 import {
+  IconBox,
   IconFolders,
   IconFolderSymlink,
-  IconLayoutGrid,
   IconPlus,
   IconRefresh,
   IconTrash,
@@ -43,6 +43,7 @@ export function BoxesPage(props: WorkspacePageProps) {
     () => boxes?.find((box) => box.id === selectedId) ?? null,
     [boxes, selectedId],
   );
+  const showMonitors = boxes?.some(box => box.monitorId !== boxes[0].monitorId);
 
   const load = useCallback(async (preferredId?: string) => {
     const items = await api.listBoxes();
@@ -157,32 +158,35 @@ export function BoxesPage(props: WorkspacePageProps) {
           ) : boxes.length === 0 ? (
             <div className="list-placeholder">还没有盒子</div>
           ) : (
-            <ul className="box-list">
-              {boxes.map((box) => (
-                <li key={box.id}>
-                  <button
-                    type="button"
-                    className={box.id === selectedId ? "box-list-item is-active" : "box-list-item"}
-                    onClick={() => setSelectedId(box.id)}
-                    aria-current={box.id === selectedId ? "true" : undefined}
-                  >
-                    <span className="box-list-icon" aria-hidden="true">
-                      {box.isMappedFolder ? (
-                        <IconFolderSymlink size={16} stroke={1.6} />
-                      ) : (
-                        <IconLayoutGrid size={16} stroke={1.6} />
+            <>
+              <div className="box-list-header">
+                <span>盒子名称</span>
+                <span>项目数</span>
+              </div>
+              <ul className="box-list" aria-label="桌面盒子">
+                {boxes.map((box) => (
+                  <li key={box.id}>
+                    <button
+                      type="button"
+                      className={box.id === selectedId ? "box-list-item is-active" : "box-list-item"}
+                      onClick={() => setSelectedId(box.id)}
+                      aria-current={box.id === selectedId ? "true" : undefined}
+                    >
+                      <span className="box-list-title" title={box.title}>{box.title}</span>
+                      {box.isMappedFolder && <span className="box-list-kind" title={box.mappedFolderPath ?? undefined}>映射</span>}
+                      {showMonitors && (
+                        <span className="box-list-monitor" title={box.monitorId}>
+                          {box.monitorLabel ?? box.monitorId}
+                        </span>
                       )}
-                    </span>
-                    <span className="box-list-text">
-                      <span className="box-list-title">{box.title}</span>
-                      <span className="box-list-meta">
-                        {box.isMappedFolder ? "映射文件夹" : "普通盒子"} · {box.monitorId}
+                      <span className="box-list-count" aria-label={box.itemCount == null ? "项目数未知" : `${box.itemCount} 个项目`}>
+                        {box.itemCount ?? "—"}
                       </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
 
@@ -208,7 +212,9 @@ export function BoxesPage(props: WorkspacePageProps) {
                     {selected.isMappedFolder ? "映射文件夹" : "普通盒子"}
                   </Tag>
                 </SettingRow>
-                <SettingRow title="所在显示器" description={selected.monitorId} />
+                <SettingRow title="所在显示器">
+                  <span title={selected.monitorId}>{selected.monitorLabel ?? selected.monitorId}</span>
+                </SettingRow>
                 <SettingRow title="位置" description="相对所在显示器工作区左上角的 DIP 坐标">
                   <div className="inline-fields">
                     <UnitNumberField
@@ -330,7 +336,7 @@ export function BoxesPage(props: WorkspacePageProps) {
             </>
           ) : (
             <div className="box-detail-empty">
-              <IconLayoutGrid size={28} stroke={1.2} />
+              <IconBox size={28} stroke={1.2} />
               <span>创建或选择一个盒子查看详情</span>
             </div>
           )}

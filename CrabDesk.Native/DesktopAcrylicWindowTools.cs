@@ -77,7 +77,7 @@ public static class DesktopAcrylicWindowTools
                 if (transition.ExpiresAt != 0 || !IsVisibleAndRestored(hwnd) ||
                     !NativeMethods.IsWindow(transition.DesktopRoot)) continue;
                 transition.PreviousOwner = NativeMethods.GetWindow(hwnd, 4);
-                transition.ClosingPopup = popup;
+                transition.PopupFocus = new(popup, foreground);
                 transition.ReturningToDesktop = true;
                 transition.DesktopActivatedAt = foreground == transition.DesktopRoot ? Environment.TickCount64 : 0;
                 transition.ExpiresAt = Environment.TickCount64 + 1500;
@@ -106,13 +106,29 @@ public static class DesktopAcrylicWindowTools
             var completed = transition.ReturningToDesktop
                 ? transition.DesktopActivatedAt != 0 && (ordinaryForeground || now - transition.DesktopActivatedAt >= 200)
                 : ordinaryForeground;
-            if (transition.ClosingPopup != IntPtr.Zero && foreground != transition.ClosingPopup && ordinaryForeground)
+            if (ordinaryForeground && transition.PopupFocus?.HasSwitchedApplication(foreground) == true)
                 completed = true;
             if (!force && !completed && now < transition.ExpiresAt) return;
             if (NativeMethods.IsWindow(hwnd) && NativeMethods.GetWindow(hwnd, 4) == transition.DesktopRoot)
                 NativeMethods.SetWindowLongPtr(hwnd, -8, transition.PreviousOwner);
             transition.ExpiresAt = 0;
-            transition.ClosingPopup = IntPtr.Zero;
+            transition.PopupFocus = null;
+        }
+    }
+
+    internal sealed class PopupFocusReturn(IntPtr popup, IntPtr foregroundAtClose)
+    {
+        // A locally active popup can close while another application still
+        // owns the foreground. Reorder events reporting that same window
+        // don't mean the user switched apps during the close.
+        private IntPtr _lastForeground = foregroundAtClose;
+
+        internal bool HasSwitchedApplication(IntPtr foreground)
+        {
+            // The popup can acquire the foreground late. A subsequent switch
+            // back to the original application is then a genuine change.
+            if (foreground == popup) _lastForeground = popup;
+            return foreground != _lastForeground;
         }
     }
 
@@ -120,7 +136,7 @@ public static class DesktopAcrylicWindowTools
     {
         internal readonly IntPtr DesktopRoot = desktopRoot;
         internal IntPtr PreviousOwner;
-        internal IntPtr ClosingPopup;
+        internal PopupFocusReturn? PopupFocus;
         internal long ExpiresAt;
         internal long DesktopActivatedAt;
         internal bool ReturningToDesktop;
@@ -167,7 +183,11 @@ public static class DesktopAcrylicWindowTools
              (requestedAfter == IntPtr.Zero || requestedAfter == new IntPtr(-1) || IsTopmost(requestedAfter)));
     }
 
-    public static bool PlaceAtDesktop(IntPtr hwnd, IntPtr desktopView)
+    public static bool PlaceAtDesktop(IntPtr hwnd, IntPtr desktopView) =>
+        PlaceAtDesktop(hwnd, desktopView, static (window, anchor, flags) =>
+            NativeMethods.SetWindowPos(window, anchor, 0, 0, 0, 0, flags));
+
+    internal static bool PlaceAtDesktop(IntPtr hwnd, IntPtr desktopView, Func<IntPtr, IntPtr, uint, bool> position)
     {
         if (!TryGetDesktopRoot(hwnd, desktopView, out var desktopRoot)) return false;
 
@@ -185,10 +205,11 @@ public static class DesktopAcrylicWindowTools
         {
             if (IsReadyAtDesktop(hwnd, desktopView)) return true;
             var previous = GetPlacementAnchor(hwnd, desktopRoot);
-            if (!NativeMethods.SetWindowPos(hwnd, previous, 0, 0, 0, 0,
-                NativeMethods.SwpNoActivate | NativeMethods.SwpNoMove |
-                NativeMethods.SwpNoSize | NativeMethods.SwpNoOwnerZOrder |
-                NativeMethods.SwpShowWindow))
+            const uint flags = NativeMethods.SwpNoActivate | NativeMethods.SwpNoMove |
+                NativeMethods.SwpNoSize | NativeMethods.SwpNoOwnerZOrder | NativeMethods.SwpShowWindow;
+            if (!position(hwnd, previous, flags) &&
+                (Marshal.GetLastPInvokeError() != 5 ||
+                 !TryPlaceInDesktopGap(hwnd, desktopRoot, previous, flags, position)))
                 return false;
             if (IsReadyAtDesktop(hwnd, desktopView)) return true;
             if (!NativeMethods.IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
@@ -196,8 +217,38 @@ public static class DesktopAcrylicWindowTools
         return false;
     }
 
+    private static bool TryPlaceInDesktopGap(IntPtr hwnd, IntPtr desktopRoot, IntPtr denied,
+        uint flags, Func<IntPtr, IntPtr, uint, bool> position)
+    {
+        // Some visible utility windows reject insertion immediately below them.
+        // Stay in the same visual gap: never step across an app or a topmost boundary.
+        // Suppress WM_WINDOWPOSCHANGING on this internal retry only, otherwise our
+        // own position constraint would select the rejected window again.
+        const uint swpNoSendChanging = 0x0400;
+        flags |= swpNoSendChanging;
+        var anchor = desktopRoot;
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            anchor = NativeMethods.GetWindow(anchor, 3); // GW_HWNDPREV
+            if (anchor == IntPtr.Zero || anchor == denied || anchor == hwnd || IsTopmost(anchor) ||
+                (IsVisibleAndRestored(anchor) && HasWindowArea(anchor))) break;
+            if (position(hwnd, anchor, flags)) return true;
+        }
+
+        // Explorer can pin Progman beneath the normal window band. The caller
+        // still verifies the actual order after this last resort.
+        return desktopRoot == GetShellWindow() && position(hwnd, new IntPtr(1), flags); // HWND_BOTTOM
+    }
+
     private static IntPtr GetPlacementAnchor(IntPtr hwnd, IntPtr desktopRoot)
     {
+        // When Explorer pins the shell at the very bottom, HWND_BOTTOM lands
+        // immediately above it. Anchoring to a hidden topmost IME window here
+        // can promote the host, then demotion puts it above ordinary apps.
+        // A raised desktop or WorkerW still needs its actual neighbor.
+        if (desktopRoot == GetShellWindow() && NativeMethods.GetWindow(desktopRoot, 2) == IntPtr.Zero)
+            return new IntPtr(1); // HWND_BOTTOM
+
         for (var previous = NativeMethods.GetWindow(desktopRoot, 3); previous != IntPtr.Zero;
              previous = NativeMethods.GetWindow(previous, 3))
         {
@@ -276,4 +327,6 @@ public static class DesktopAcrylicWindowTools
     private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")]
     private static extern IntPtr GetActiveWindow();
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetShellWindow();
 }

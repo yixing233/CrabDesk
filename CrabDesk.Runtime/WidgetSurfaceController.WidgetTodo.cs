@@ -295,16 +295,12 @@ internal abstract partial class WidgetSurfaceController
         using var widgetView = EnterWidgetView();
         var layout = GetTodoLayout(widget);
         var addHovered = _hoveredTodoAddId == widget.Id;
-        if (addHovered)
-        {
-            using var addPath = RoundedRectangle(layout.Add, (float)Math.Min(6, WidgetCornerRadius));
-            using var addFill = new SolidBrush(Color.FromArgb(20, text)); graphics.FillPath(addFill, addPath);
-        }
+        DrawContentWash(graphics, RectangleF.Inflate(layout.Add, -2, -2), accent, addHovered ? 58 : 29, 7);
         TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.Plus, layout.Add, accent, 14);
         var bounds = WidgetRectangle(widget);
         var status = widget.Tasks.Count(task => !task.IsCompleted).ToString();
-        var headerLeft = bounds.X + 12;
-        var headerWidth = layout.Add.Left - headerLeft - 12;
+        var headerLeft = bounds.X + WidgetContentVisuals.ContentInset;
+        var headerWidth = layout.Add.Left - headerLeft - 6;
         using var headerFormat = new StringFormat(StringFormat.GenericTypographic)
         {
             LineAlignment = StringAlignment.Center,
@@ -313,21 +309,23 @@ internal abstract partial class WidgetSurfaceController
         };
         using var statusFont = WidgetTextRendering.CreateFont(widget, 13.333f);
         var statusWidth = (float)Math.Ceiling(graphics.MeasureString(status, statusFont, int.MaxValue, headerFormat).Width);
-        using var titleFont = WidgetTextRendering.CreateFont(widget, 13.333f, bold: true);
-        var titleWidth = Math.Min(graphics.MeasureString(widget.DisplayTitle, titleFont, int.MaxValue, headerFormat).Width, Math.Max(0, headerWidth - statusWidth - 8));
+        using var titleFont = WidgetTextRendering.CreateFont(widget, WidgetContentVisuals.HeadingSize, bold: true);
+        var badgeWidth = Math.Max(20, statusWidth + 10);
+        var titleWidth = Math.Min(MathF.Ceiling(graphics.MeasureString(widget.DisplayTitle, titleFont, int.MaxValue, headerFormat).Width) + 2, Math.Max(0, headerWidth - badgeWidth - 7));
         static float CenteredBaseline(Font font) => font.Size
             * (font.FontFamily.GetCellAscent(font.Style) - font.FontFamily.GetLineSpacing(font.Style) / 2f)
             / font.FontFamily.GetEmHeight(font.Style);
         var statusOffset = CenteredBaseline(titleFont) - CenteredBaseline(statusFont);
-        using (var titleBrush = new SolidBrush(text))
-        using (var statusBrush = new SolidBrush(muted))
-        {
-            graphics.DrawString(widget.DisplayTitle, titleFont, titleBrush, new RectangleF(headerLeft, bounds.Y + 4, titleWidth, 24), headerFormat);
-            graphics.DrawString(status, statusFont, statusBrush, new RectangleF(headerLeft + titleWidth + 8, bounds.Y + 4 + statusOffset, statusWidth, 24), headerFormat);
-        }
+        _widgetLabels.Draw(graphics, widget.DisplayTitle, titleFont, text, new(headerLeft, bounds.Y + 4, titleWidth, 24),
+            headerFormat, minimumLineHeight: titleFont.Size * 2);
+        var badge = new RectangleF(headerLeft + titleWidth + 5, bounds.Y + 7, badgeWidth, 18);
+        DrawContentWash(graphics, badge, accent, 32, 7);
+        headerFormat.Alignment = StringAlignment.Center;
+        _widgetLabels.Draw(graphics, status, statusFont, muted, new(badge.X, bounds.Y + 4 + statusOffset, badge.Width, 24),
+            headerFormat, minimumLineHeight: statusFont.Size * 2);
         var adding = _todoEditingWidget == widget && _todoEditingTaskId is null;
         if (widget.Tasks.Count == 0 && !adding)
-            WidgetText(graphics, "点击顶栏 + 添加待办", new(layout.List.X, layout.List.Y + 6, layout.List.Width, 40), muted, 11.5f, multiline: true);
+            WidgetText(graphics, "点击 + 添加待办", layout.List, muted, 11.5f, centered: true);
         var visible = VisibleTodoRows(widget);
         for (var row = 0; row < visible.Count; row++)
         {

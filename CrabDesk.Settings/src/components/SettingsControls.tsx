@@ -1,16 +1,25 @@
 import { ColorPicker, InputNumber, Select, Slider, Switch } from "antd";
 import type { ReactNode } from "react";
+import { ResetGroup } from "./ResetAppearance";
+import type { AppearanceGroup } from "../state/appearanceGroups";
 
 export function SettingsSection({
   title,
+  resetGroup,
   children,
 }: {
   title?: string;
+  resetGroup?: AppearanceGroup;
   children: ReactNode;
 }) {
   return (
     <section className="settings-section">
-      {title ? <h2 className="settings-section-title">{title}</h2> : null}
+      {title && resetGroup ? (
+        <div className="settings-section-heading">
+          <h2 className="settings-section-title">{title}</h2>
+          <ResetGroup group={resetGroup} title={title} />
+        </div>
+      ) : title ? <h2 className="settings-section-title">{title}</h2> : null}
       <div className="settings-card">{children}</div>
     </section>
   );
@@ -139,6 +148,7 @@ export function ColorRow(props: {
   value: string;
   disabled?: boolean;
   onChange: (value: string) => void;
+  onPreview?: (value: string) => void;
 }) {
   const { title, description, value, disabled, onChange } = props;
   return (
@@ -149,6 +159,7 @@ export function ColorRow(props: {
         disabledAlpha
         showText
         format="hex"
+        onChange={props.onPreview ? color => props.onPreview?.(color.toHexString().toUpperCase()) : undefined}
         onChangeComplete={(color) => onChange(color.toHexString().toUpperCase())}
         aria-label={title}
       />

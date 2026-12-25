@@ -1,3 +1,5 @@
+import { settingsRoutes } from "../app/navigation";
+import { groupFields } from "../state/appearanceGroups";
 import type {
   AppearanceSettings,
   BackupEntry,
@@ -72,6 +74,12 @@ export function createMockSettingsApi(): SettingsApi {
   let widgets: WidgetSummary[] = createMockWidgets();
   let organization: OrganizationSettings = { ...DEFAULT_ORGANIZATION };
   let rules: OrganizationRule[] = createMockRules();
+  const mockTarget = (rule: OrganizationRule) => {
+    if (rule.action !== "assignToBox") return null;
+    const box = boxes.find((item) => !item.isMappedFolder && !item.isSystemBox &&
+      (rule.targetBoxId ? item.id === rule.targetBoxId : item.title === rule.title.trim()));
+    return box ? { boxId: box.id, boxTitle: box.title, tabId: null, tabTitle: null } : null;
+  };
   let aiSettings: AiClassificationSettings = { ...DEFAULT_AI_SETTINGS };
   const aiWebSearchKeys: Record<string, string> = {};
   let aiWorkbench: AiWorkbenchState = createInitialAiWorkbench();
@@ -126,7 +134,7 @@ export function createMockSettingsApi(): SettingsApi {
       return {
         protocolVersion: 1,
         sessionId: "mock-session",
-        routes: ["general", "appearance"],
+        routes: settingsRoutes,
         capabilities: { acrylicSupported: true, fontFamilies, webSearchProviders: WEB_SEARCH_PROVIDERS },
       };
     },
@@ -196,9 +204,23 @@ export function createMockSettingsApi(): SettingsApi {
         };
       }, expectedRevision);
     },
-    async resetAppearance(expectedRevision?: number) {
+    async resetAppearance(expectedRevision, group) {
       return apply(() => {
+        if (group !== undefined) {
+          const defaults = { ...DEFAULT_APPEARANCE, general: DEFAULT_GENERAL, widgetAppearance: DEFAULT_WIDGET_APPEARANCE };
+          const current = { ...snapshot, ...snapshot.appearance };
+          for (const [section, fields] of groupFields(group)) {
+            if (!(section in defaults)) throw new Error("未知的外观设置");
+            const source = defaults[section as keyof typeof defaults];
+            for (const key of fields) Reflect.set(current[section], key, structuredClone(Reflect.get(source, key)));
+          }
+          if (group === "widgetCorners") snapshot.widgetAppearance.cornerRadius = snapshot.appearance.boxSurface.cornerRadius;
+          return;
+        }
         snapshot.appearance = structuredClone(DEFAULT_APPEARANCE);
+        snapshot.general.animationEnabled = DEFAULT_GENERAL.animationEnabled;
+        snapshot.widgetAppearance.cornerRadius = DEFAULT_WIDGET_APPEARANCE.cornerRadius;
+        snapshot.widgetAppearance.acrylic = structuredClone(DEFAULT_WIDGET_APPEARANCE.acrylic);
       }, expectedRevision);
     },
     async reconnectDesktop() {
@@ -327,6 +349,8 @@ export function createMockSettingsApi(): SettingsApi {
         id: crypto.randomUUID(),
         title: title.trim() || `新盒子 ${index}`,
         monitorId: "DISPLAY1",
+        monitorLabel: "显示器 1（主显示器）",
+        itemCount: 0,
         isMappedFolder: false,
         isSystemBox: false,
         mappedFolderPath: null,
@@ -345,6 +369,8 @@ export function createMockSettingsApi(): SettingsApi {
         id: crypto.randomUUID(),
         title: folderName(path),
         monitorId: "DISPLAY1",
+        monitorLabel: "显示器 1（主显示器）",
+        itemCount: null,
         isMappedFolder: true,
         isSystemBox: false,
         mappedFolderPath: path,
@@ -437,7 +463,7 @@ export function createMockSettingsApi(): SettingsApi {
       await delay(80);
       return {
         settings: { ...organization },
-        rules: structuredClone(rules),
+        rules: structuredClone(rules.map((rule) => ({ ...rule, resolvedTarget: mockTarget(rule) }))),
         conflicts: findConflicts(rules),
         canUndo: true,
         boxes: boxes
@@ -450,7 +476,10 @@ export function createMockSettingsApi(): SettingsApi {
       organization = { ...organization, ...patch };
       return { ...organization };
     },
-    async saveOrganizationRule(rule: OrganizationRule) {
+    async resolveOrganizationRule(rule) {
+      return mockTarget(rule);
+    },
+    async saveOrganizationRule({ resolvedTarget: _, ...rule }) {
       await delay(80);
       const existing = rules.find((item) => item.id === rule.id);
       if (existing) {
@@ -500,7 +529,14 @@ export function createMockSettingsApi(): SettingsApi {
     },
     async previewOrganization() {
       await delay(200);
-      return { previewId: "preview", decisions: MOCK_DECISIONS };
+      const decisions = MOCK_DECISIONS.flatMap((item) => {
+        const rule = rules.find((candidate) => candidate.id === item.ruleId);
+        if (!rule?.enabled) return [];
+        const resolvedTarget = mockTarget(rule);
+        return [{ ...item, ruleTitle: rule.title, action: rule.action,
+          targetBoxId: resolvedTarget?.boxId ?? null, resolvedTarget }];
+      });
+      return { previewId: "preview", decisions };
     },
     async applyOrganization() {
       await delay(320);
@@ -1172,6 +1208,8 @@ function createMockBoxes(): BoxSummary[] {
       id: "3f7c1a52-8f0e-4a19-9b0d-6f2a1e9c4d01",
       title: "工作项目",
       monitorId: "DISPLAY1",
+      monitorLabel: "显示器 1（主显示器）",
+      itemCount: 12,
       isMappedFolder: false,
       isSystemBox: false,
       mappedFolderPath: null,
@@ -1185,6 +1223,8 @@ function createMockBoxes(): BoxSummary[] {
       id: "b81d4c93-2a67-4f38-8f52-1c0e6d9a7b02",
       title: "临时文件",
       monitorId: "DISPLAY1",
+      monitorLabel: "显示器 1（主显示器）",
+      itemCount: 0,
       isMappedFolder: false,
       isSystemBox: false,
       mappedFolderPath: null,
@@ -1198,6 +1238,8 @@ function createMockBoxes(): BoxSummary[] {
       id: "d2e5a7c1-5b48-4c9e-a7f3-8b6d4a2e9c03",
       title: "Projects",
       monitorId: "DISPLAY2",
+      monitorLabel: "显示器 2",
+      itemCount: 7,
       isMappedFolder: true,
       isSystemBox: false,
       mappedFolderPath: "C:\\Users\\Administrator\\Documents\\Projects",
@@ -1350,14 +1392,16 @@ const DEFAULT_APPEARANCE: AppearanceSettings = {
     showBorder: true,
     borderWidth: 1,
     borderOpacity: 40,
-    borderColor: "#FFFFFF",
+    borderColor: "auto",
     showResizeGrip: true,
     showBoxScrollBar: true,
     hoverFeedback: true,
   },
   titleBar: {
+    compactCollapsed: true,
+    showCollapsedDetails: true,
     height: 38,
-    color: "#FFFFFF",
+    color: "auto",
     fontFamily: "Microsoft YaHei UI",
     fontSize: 10,
     bold: true,
@@ -1381,6 +1425,8 @@ const DEFAULT_APPEARANCE: AppearanceSettings = {
   iconSkin: {
     enabled: false,
     style: "flat",
+    appSizePercent: 96,
+    appCornerPercent: 27,
     showShortcutArrow: true,
     appPlate: "#FFFFFF",
     folderPlate: "#DDE6F2",

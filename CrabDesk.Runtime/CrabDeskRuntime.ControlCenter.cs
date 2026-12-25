@@ -170,12 +170,35 @@ public sealed partial class CrabDeskRuntime
     private static string ResolveControlBrightnessDisplay(DesktopWidget widget) =>
         string.IsNullOrEmpty(widget.ControlBrightnessDisplayId) ? widget.MonitorId : widget.ControlBrightnessDisplayId;
 
+    private static string DisplayKind(MonitorLayout monitor) => monitor.IsInternalDisplay switch
+    {
+        true => "内置屏",
+        false => "外接屏",
+        null => "显示器"
+    };
+
     public IReadOnlyList<(string Id, string Label)> ControlBrightnessDisplays => Monitors.Select((monitor, index) =>
-        (monitor.Id, $"显示器 {index + 1}" + (string.IsNullOrWhiteSpace(monitor.ModelName) ? "" : " · " + monitor.ModelName) +
+        (monitor.Id, $"{DisplayKind(monitor)} {index + 1}" + (string.IsNullOrWhiteSpace(monitor.ModelName) ? "" : " · " + monitor.ModelName) +
             $" · {monitor.PixelBounds.Width:0} × {monitor.PixelBounds.Height:0}" + (monitor.IsPrimary ? " · 主屏" : ""))).ToArray();
 
-    public string ControlBrightnessDisplayLabel(DesktopWidget widget) =>
-        ControlBrightnessDisplays.FirstOrDefault(choice => choice.Id == ResolveControlBrightnessDisplay(widget)).Label ?? "所选显示器已断开";
+    public string ControlBrightnessDisplayLabel(DesktopWidget widget) => BrightnessLabels(widget).Display;
+
+    internal (string Slider, string Display) BrightnessLabels(DesktopWidget widget)
+    {
+        var selected = ResolveControlBrightnessDisplay(widget);
+        for (var i = 0; i < Monitors.Count; i++)
+        {
+            var monitor = Monitors[i];
+            if (!string.Equals(monitor.Id, selected, StringComparison.OrdinalIgnoreCase)) continue;
+            // Keep the display identity visible even when a long model name is trimmed.
+            var label = (monitor.IsPrimary ? "主屏" : DisplayKind(monitor)) + " " + (i + 1);
+            var slider = monitor.IsInternalDisplay switch { true => "内屏亮度", false => "外屏亮度", null => "亮度" };
+            var pixels = monitor.PixelBounds;
+            var model = string.IsNullOrWhiteSpace(monitor.ModelName) ? "" : " · " + monitor.ModelName;
+            return (slider, $"{label} · {pixels.Width:0}×{pixels.Height:0}{model}");
+        }
+        return ("亮度", "所选显示器已断开");
+    }
 
     public Task SelectControlBrightnessDisplayAsync(DesktopWidget widget, string displayId)
     {

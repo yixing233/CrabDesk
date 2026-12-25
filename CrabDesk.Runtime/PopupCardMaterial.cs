@@ -118,10 +118,9 @@ internal sealed class PopupCardMaterial : IDisposable, Forms.IMessageFilter
     private void Animate(object? sender, EventArgs args)
     {
         var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
-        var fade = Math.Clamp(elapsed / 240, 0, 1);
-        _menu.Opacity = .01 + .99 * fade * fade * (3 - 2 * fade);
-        var travel = Math.Clamp(elapsed / 280, 0, 1);
-        _menu.Location = new(_target.X, _target.Y + (int)Math.Round(_distance * Math.Pow(1 - travel, 3)));
+        _menu.Opacity = .01 + .99 * DesktopMotion.Feedback(elapsed / DesktopMotion.FeedbackMs);
+        var travel = DesktopMotion.Popup(elapsed / DesktopMotion.PopupMs);
+        _menu.Location = new(_target.X, _target.Y + (int)Math.Round(_distance * (1 - travel)));
         if (travel == 1) _timer.Stop();
     }
 

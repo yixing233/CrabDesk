@@ -6,6 +6,35 @@ namespace CrabDesk.Tests;
 
 public sealed class BrightnessDisplayTests
 {
+    [Theory]
+    [InlineData(6u, true)]
+    [InlineData(11u, true)]
+    [InlineData(13u, true)]
+    [InlineData(0x80000000u, true)]
+    [InlineData(5u, false)]
+    [InlineData(10u, false)]
+    [InlineData(uint.MaxValue, null)]
+    public void DisplayKindUsesTheActiveConnector(uint connector, bool? expected) =>
+        Assert.Equal(expected, new ActiveDisplayPaths.Target("path", "panel", connector).IsInternal);
+
+    [Fact]
+    public void VoidWmiWriteRequiresPanelConfirmation()
+    {
+        var readings = new Queue<double?>([100, 97]);
+        Assert.True(BrightnessControl.ConfirmWmiWrite(null, 97, readings.Dequeue));
+        Assert.Empty(readings);
+        Assert.False(BrightnessControl.ConfirmWmiWrite(null, 97, () => 100));
+        Assert.False(BrightnessControl.ConfirmWmiWrite(null, 97, () => null));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(0u, true)]
+    [InlineData(1u, false)]
+    public void ExplicitWmiStatusUsesItsNativeType(object status, bool expected) =>
+        Assert.Equal(expected, BrightnessControl.ConfirmWmiWrite(status, 97, () => throw new InvalidOperationException()));
+
     [Fact]
     public void DisplayRowFitsBetweenSlidersAndAudioOutput()
     {

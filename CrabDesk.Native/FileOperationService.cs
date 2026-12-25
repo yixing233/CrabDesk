@@ -14,7 +14,61 @@ public sealed class FileOperationService : IFileOperationService
 {
     public void Open(DesktopItemRef item)
     {
-        Process.Start(new ProcessStartInfo(item.ParsingName) { UseShellExecute = true });
+        if (item.Kind is DesktopItemKind.Folder or DesktopItemKind.Shell)
+            OpenWithShell(item.ParsingName);
+        else
+            OpenFile(item.ParsingName);
+    }
+
+    public static void OpenFile(string path, bool selectInFolder = false)
+    {
+        if (selectInFolder)
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+                { UseShellExecute = true })?.Dispose();
+            return;
+        }
+        if (UseExplorerForLaunch(path) && TryLaunchFromExplorer(path)) return;
+        OpenWithShell(path);
+    }
+
+    private static void OpenWithShell(string path) =>
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+
+    internal static bool UseExplorerForLaunch(string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return false;
+        var extension = Path.GetExtension(path);
+        return extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".url", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".appref-ms", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryLaunchFromExplorer(string path)
+    {
+        object? application;
+        try
+        {
+            application = DesktopIconPositionService.GetExplorerApplication();
+        }
+        catch (Exception exception) when (exception is COMException or InvalidComObjectException or UnauthorizedAccessException)
+        {
+            // Explorer may be restarting. Use the normal ShellExecute fallback.
+            return false;
+        }
+        if (application == null) return false;
+        try
+        {
+            // Pass the original link, including its own arguments and working
+            // directory. Never retry after dispatch: it may already have opened.
+            ((dynamic)application).ShellExecute(path);
+            return true;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(application);
+        }
     }
 
     public void OpenLocation(DesktopItemRef item)
@@ -25,10 +79,7 @@ public sealed class FileOperationService : IFileOperationService
             return;
         }
 
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FileSystemPath}\"")
-        {
-            UseShellExecute = true
-        });
+        OpenFile(item.FileSystemPath, selectInFolder: true);
     }
 
     public void ShowProperties(DesktopItemRef item)

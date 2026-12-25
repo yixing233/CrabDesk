@@ -28,6 +28,7 @@ import type {
   AiWorkbenchState,
   OrganizationApplyResult,
   OrganizationDecision,
+  OrganizationDestination,
   OrganizationRule,
   OrganizationSettings,
   OrganizationWorkspace,
@@ -73,8 +74,10 @@ export function createTauriSettingsApi(invoke: Invoke, listen: Listen): Settings
     ) => invoke<SettingsSnapshot>("settings_set_desktop_icon_label", { patch, expectedRevision }),
     setIconSkin: (patch: Partial<IconSkinSettings>, expectedRevision?: number) =>
       invoke<SettingsSnapshot>("settings_set_icon_skin", { patch, expectedRevision }),
-    resetAppearance: (expectedRevision?: number) =>
-      invoke<SettingsSnapshot>("settings_reset_appearance", { expectedRevision }),
+    resetAppearance: (expectedRevision, group) => group === undefined
+      ? invoke<SettingsSnapshot>("settings_reset_appearance", { expectedRevision })
+      : invoke<SettingsSnapshot>("settings_reset_appearance_group", { patch: { group }, expectedRevision }),
+    previewIcons: skin => workspace("boxes.previewIcons", { ...skin }),
     setHotkeys: (patch: Partial<HotkeysSettings>, expectedRevision?: number) =>
       invoke<SettingsSnapshot>("settings_set_hotkeys", { patch, expectedRevision }),
     setBackup: (patch: Partial<BackupSettings>, expectedRevision?: number) =>
@@ -171,7 +174,11 @@ export function createTauriSettingsApi(invoke: Invoke, listen: Listen): Settings
     getOrganization: () => workspace<OrganizationWorkspace>("organization.get"),
     setOrganization: (patch: Partial<OrganizationSettings>) =>
       workspace<OrganizationSettings>("organization.set", { patch }),
-    saveOrganizationRule: (rule: OrganizationRule) =>
+    resolveOrganizationRule: async ({ resolvedTarget: _, ...rule }) => {
+      const result = await workspace<{ resolvedTarget?: OrganizationDestination | null }>("organization.resolve", { rule });
+      return result.resolvedTarget ?? null;
+    },
+    saveOrganizationRule: ({ resolvedTarget: _, ...rule }) =>
       workspace<OrganizationRule>("organization.save", { rule }),
     deleteOrganizationRules: (ids) => workspace<void>("organization.delete", { ids }),
     reorderOrganizationRules: (orderedIds) => workspace<void>("organization.reorder", { orderedIds }),

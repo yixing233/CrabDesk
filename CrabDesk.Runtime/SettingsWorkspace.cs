@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CrabDesk.Core;
 using CrabDesk.Core.SettingsProtocol;
+using CrabDesk.Native;
 
 namespace CrabDesk.Runtime;
 
@@ -14,7 +15,8 @@ public sealed partial class SettingsWorkspace(CrabDeskRuntime runtime, Func<Task
             var args = request.Params;
             object? result = request.Method switch
             {
-                "boxes.list" => runtime.State.Boxes.Select(BoxSummary).ToArray(),
+                "boxes.list" => ListBoxes(),
+                "boxes.previewIcons" => await PreviewIconsAsync(args),
                 "boxes.pickFolder" => await pickFolder(),
                 "boxes.create" => BoxSummary(runtime.AddBox(Title(args))),
                 "boxes.createMapped" => BoxSummary(await runtime.AddMappedFolderBoxAsync(await FolderAsync(args))),
@@ -41,9 +43,84 @@ public sealed partial class SettingsWorkspace(CrabDeskRuntime runtime, Func<Task
         }
     }
 
-    private static object BoxSummary(DesktopBox box) => new
+    // Only render these local samples. Neither file paths nor desktop inventory
+    // cross the settings pipe, and dragging a slider never edits the workspace.
+    private Task<string?[]> PreviewIconsAsync(JsonElement args)
+    {
+        var skin = IconSkinOptions.FromSettings(
+            Flag(Field(args, "enabled")), Text(Field(args, "appPlate"), 7),
+            Text(Field(args, "folderPlate"), 7), Text(Field(args, "badgeColor"), 7)) with
+        {
+            Style = Choice<IconSkinStyle>(Field(args, "style")),
+            AppSizePercent = Integer(Field(args, "appSizePercent"), AppIconGeometry.MinSize, AppIconGeometry.MaxSize),
+            AppCornerPercent = Integer(Field(args, "appCornerPercent"), AppIconGeometry.MinCorner, AppIconGeometry.MaxCorner),
+            ShowShortcutArrow = Flag(Field(args, "showShortcutArrow"))
+        };
+        return Task.Run<string?[]>(() =>
+        [
+            Render(Path.Combine(Environment.SystemDirectory, "notepad.exe"), IconSkinKind.Shortcut),
+            Render(Environment.ProcessPath, IconSkinKind.App),
+            Render(Environment.GetFolderPath(Environment.SpecialFolder.Windows), IconSkinKind.Folder),
+            Render(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "win.ini"), IconSkinKind.File)
+        ]);
+
+        string? Render(string? path, IconSkinKind kind)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            try
+            {
+                using var image = IconSkinRenderer.Load(runtime.IconProvider, path, 64, kind, skin);
+                if (image is null) return null;
+                using var output = new MemoryStream();
+                image.Save(output, System.Drawing.Imaging.ImageFormat.Png);
+                return "data:image/png;base64," + Convert.ToBase64String(output.ToArray());
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.ExternalException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private object[] ListBoxes()
+    {
+        var counts = CountAssignedItems(runtime.Items, runtime.State.Assignments);
+        return runtime.State.Boxes.Select(box => BoxSummary(box, counts)).ToArray();
+    }
+
+    // Match GetItemsForBox without sorting or scanning the desktop once per box.
+    internal static Dictionary<Guid, int> CountAssignedItems(IEnumerable<DesktopItemRef> items,
+        IReadOnlyDictionary<string, Guid> assignments)
+    {
+        var counts = new Dictionary<Guid, int>();
+        foreach (var item in items)
+            if (assignments.TryGetValue(item.Key.ToString(), out var id))
+                counts[id] = counts.GetValueOrDefault(id) + 1;
+        return counts;
+    }
+
+    internal static int? BoxItemCount(DesktopBox box, IReadOnlyDictionary<Guid, int> counts,
+        MappedFolderSnapshot? mapped) => box.IsMappedFolder
+        ? mapped is { IsAvailable: true } ? mapped.Items.Count : null
+        : counts.GetValueOrDefault(box.Id);
+
+    private string? MonitorLabel(string id)
+    {
+        for (var index = 0; index < runtime.Monitors.Count; index++)
+        {
+            var monitor = runtime.Monitors[index];
+            if (string.Equals(monitor.Id, id, StringComparison.OrdinalIgnoreCase))
+                return $"显示器 {index + 1}" + (monitor.IsPrimary ? "（主显示器）" : "");
+        }
+        return null;
+    }
+
+    private object BoxSummary(DesktopBox box, IReadOnlyDictionary<Guid, int>? counts = null) => new
     {
         box.Id, box.Title, box.MonitorId, box.IsMappedFolder, box.IsSystemBox, box.Bounds,
+        MonitorLabel = MonitorLabel(box.MonitorId),
+        ItemCount = BoxItemCount(box, counts ?? CountAssignedItems(runtime.Items, runtime.State.Assignments),
+            runtime.GetMappedFolderSnapshot(box.Id)),
         MappedFolderPath = box.MappedFolder?.Path,
         MappedFolderReadOnly = box.MappedFolder?.IsReadOnly == true,
         MappedFolderCategoryTabs = box.MappedFolder?.EnableCategoryTabs == true,

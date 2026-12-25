@@ -88,7 +88,8 @@ public sealed class DesktopBoxHeightAnimationTests
         Assert.Contains("Transform = new Matrix(", draw, StringComparison.Ordinal);
         Assert.Contains("1f / (float)_scale,", draw, StringComparison.Ordinal);
         Assert.Contains("cache.Bounds.X,", draw, StringComparison.Ordinal);
-        Assert.Contains("cache.Bounds.Y),", draw, StringComparison.Ordinal);
+        Assert.Contains("cache.Bounds.Y);", draw, StringComparison.Ordinal);
+        Assert.Contains("brush.Transform = cacheTransform;", draw, StringComparison.Ordinal);
     }
 
     [Fact]

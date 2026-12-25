@@ -78,7 +78,7 @@ public sealed class PreferenceFunctionalityTests
                 Assert.Equal($"\"{executable}\"", key!.GetValue("CrabDesk"));
                 key.SetValue("CrabDesk", $"\"{executable}\" --background");
             }
-            StartupRegistration.NormalizeLaunchCommand(Registry.CurrentUser, keyPath);
+            StartupRegistration.NormalizeLaunchCommand(Registry.CurrentUser, keyPath, executable);
             using (var key = Registry.CurrentUser.OpenSubKey(keyPath))
                 Assert.Equal($"\"{executable}\"", key!.GetValue("CrabDesk"));
             File.Delete(executable);

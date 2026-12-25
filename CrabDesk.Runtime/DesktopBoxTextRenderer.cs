@@ -13,7 +13,7 @@ internal sealed class DesktopBoxTextRenderer : IDisposable
 {
     private const int MaximumEntries = 512;
     private const long MaximumBytes = 16 * 1024 * 1024;
-    private readonly record struct Key(string Text, SizeF Size, string Family, float Points, FontStyle Style,
+    private readonly record struct Key(string Text, SizeF Size, string Family, double EmSize, FontStyle Style,
         StringAlignment Alignment, StringAlignment LineAlignment, StringTrimming Trimming,
         StringFormatFlags Flags, float ScaleX, float ScaleY, int Color);
     private sealed record Entry(Key Key, Bitmap Bitmap, float Top)
@@ -24,14 +24,24 @@ internal sealed class DesktopBoxTextRenderer : IDisposable
     private readonly LinkedList<Entry> _recent = new();
     private long _bytes;
 
-    internal void Draw(Graphics graphics, string value, Font font, Color color, RectangleF field, StringFormat format)
+    // Widget fonts already use logical pixels. SizeInPoints for a pixel font
+    // depends on the screen DC and would cancel the monitor scale at 125% DPI.
+    private static double EmSize(Font font) => font.Unit == GraphicsUnit.Pixel
+        ? font.Size : font.SizeInPoints * 96d / 72d;
+
+    internal void Draw(Graphics graphics, string value, Font font, Color color, RectangleF field, StringFormat format,
+        float minimumLineHeight = 0)
     {
         if (string.IsNullOrEmpty(value) || field.Width <= 0 || field.Height <= 0) return;
         using var transform = graphics.Transform;
         var scaleX = transform.Elements[0];
         var scaleY = transform.Elements[3];
         if (!float.IsFinite(scaleX) || !float.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0) return;
-        var key = new Key(value, field.Size, font.Name, font.SizeInPoints, font.Style,
+        // WPF can suppress a whole line if its leading exceeds MaxTextHeight.
+        // Give compact labels room for layout, keeping the original clip below.
+        var layout = field;
+        if (minimumLineHeight > field.Height) layout.Inflate(0, (minimumLineHeight - field.Height) / 2);
+        var key = new Key(value, layout.Size, font.Name, EmSize(font), font.Style,
             format.Alignment, format.LineAlignment, format.Trimming, format.FormatFlags, scaleX, scaleY, color.ToArgb());
         Entry entry;
         if (_cache.TryGetValue(key, out var node))
@@ -62,7 +72,7 @@ internal sealed class DesktopBoxTextRenderer : IDisposable
         try
         {
             graphics.SetClip(field, CombineMode.Intersect);
-            PointF[] origin = [new(field.X, field.Y + entry.Top)];
+            PointF[] origin = [new(layout.X, layout.Y + entry.Top)];
             graphics.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, origin);
             graphics.ResetTransform();
             // Rasterize once at monitor DPI, then copy at whole physical pixels.
@@ -92,7 +102,7 @@ internal sealed class DesktopBoxTextRenderer : IDisposable
         var text = new Media.FormattedText(value, CultureInfo.CurrentUICulture, Wpf.FlowDirection.LeftToRight,
             new Media.Typeface(new Media.FontFamily(font.Name), font.Italic ? Wpf.FontStyles.Italic : Wpf.FontStyles.Normal,
                 font.Bold ? Wpf.FontWeights.Bold : Wpf.FontWeights.Normal, Wpf.FontStretches.Normal),
-            font.SizeInPoints * 96d / 72d,
+            EmSize(font),
             new Media.SolidColorBrush(Media.Color.FromArgb(color.A, color.R, color.G, color.B)),
             null, Media.TextFormattingMode.Display, scale)
         {

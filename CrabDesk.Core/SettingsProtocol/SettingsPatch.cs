@@ -23,7 +23,8 @@ public abstract record SettingsPatch
         double? BorderWidth, double? BorderOpacity, string? BorderColor, bool? ShowResizeGrip,
         bool? ShowBoxScrollBar, bool? HoverFeedback) : SettingsPatch;
 
-    public sealed record TitleBar(double? Height, string? Color, string? FontFamily, double? FontSize, bool? Bold)
+    public sealed record TitleBar(double? Height, string? Color, string? FontFamily, double? FontSize, bool? Bold,
+        bool? CompactCollapsed = null, bool? ShowCollapsedDetails = null)
         : SettingsPatch;
 
     public sealed record Icons(
@@ -36,12 +37,13 @@ public abstract record SettingsPatch
 
     public sealed record IconSkin(
         bool? Enabled, string? Style, bool? ShowShortcutArrow, string? AppPlate, string? FolderPlate,
-        string? BadgeColor) : SettingsPatch;
+        string? BadgeColor, int? AppSizePercent = null, int? AppCornerPercent = null) : SettingsPatch;
 
     public sealed record WidgetAppearance(bool? CenterEnabled, string? CenterThemeMode, double? CornerRadius,
         WidgetAcrylicSnapshot? Acrylic) : SettingsPatch;
 
     public sealed record ResetAppearance : SettingsPatch;
+    public sealed record ResetAppearanceGroup(AppearanceGroup Group) : SettingsPatch;
     public sealed record Backup(bool? DailyBackup, int? IntervalHours, int? RetentionDays, string? Directory) : SettingsPatch;
     public sealed record Updates(bool? CheckOnStartup) : SettingsPatch;
     public sealed record Hotkeys(Dictionary<HotkeyAction, HotkeyBinding> Bindings) : SettingsPatch;
@@ -94,6 +96,15 @@ public abstract record SettingsPatch
         }
         if (fields.Count == 0) return null;
         if (method == SettingsProtocolMethods.Hotkeys) return ParseHotkeys(patch);
+        if (method == SettingsProtocolMethods.ResetAppearanceGroup)
+        {
+            if (fields.Count != 1 || !patch.TryGetProperty("group", out var field) ||
+                field.ValueKind != JsonValueKind.String) return null;
+            foreach (var group in Enum.GetValues<AppearanceGroup>())
+                if (field.ValueEquals(JsonNamingPolicy.CamelCase.ConvertName(group.ToString())))
+                    return new ResetAppearanceGroup(group);
+            return null;
+        }
 
         SettingsPatch? result = method switch
         {
@@ -131,6 +142,8 @@ public abstract record SettingsPatch
             DesktopIconLabel p when Font(p.FontFamily) && InRange(p.FontSize, 6, 20)
                 && (p.CustomEnabled != false || fields.Count == 1) => p,
             IconSkin p when p.Style is null or "flat" or "gradient"
+                && InRange(p.AppSizePercent, AppIconGeometry.MinSize, AppIconGeometry.MaxSize)
+                && InRange(p.AppCornerPercent, AppIconGeometry.MinCorner, AppIconGeometry.MaxCorner)
                 && Rgb(p.AppPlate) && Rgb(p.FolderPlate) && Rgb(p.BadgeColor) => p,
             _ => null
         };

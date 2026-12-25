@@ -195,6 +195,8 @@ public sealed class JsonLayoutStore : ILayoutStore
         var appearance = state.Settings.Appearance;
         if (!Enum.IsDefined(appearance.IconSkinStyle))
             appearance.IconSkinStyle = IconSkinStyle.Flat;
+        appearance.AppIconSizePercent = Math.Clamp(appearance.AppIconSizePercent, AppIconGeometry.MinSize, AppIconGeometry.MaxSize);
+        appearance.AppIconCornerPercent = Math.Clamp(appearance.AppIconCornerPercent, AppIconGeometry.MinCorner, AppIconGeometry.MaxCorner);
         if (!IsHexColor(appearance.IconSkinAppPlate))
         {
             appearance.IconSkinAppPlate = "#FFFFFF";

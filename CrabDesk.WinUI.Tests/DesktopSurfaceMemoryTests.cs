@@ -16,6 +16,85 @@ public sealed class DesktopSurfaceMemoryTests
 {
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    [Theory]
+    [InlineData(1.0, false, true)]
+    [InlineData(1.25, false, true)]
+    [InlineData(1.5, true, true)]
+    [InlineData(1.0, false, false)]
+    [InlineData(1.25, true, false)]
+    [InlineData(1.5, true, false)]
+    public void AcrylicHeightFramesMatchFullPaintingAndReleaseTheCachedBackground(double scale, bool covered, bool details) => InSta(() =>
+    {
+        var (runtime, monitor) = Fixture(scale);
+        runtime.State.Settings.Appearance.AnimationEnabled = true;
+        runtime.State.Settings.Appearance.UseAcrylicBoxes = true;
+        runtime.State.Settings.Appearance.CompactCollapsedBoxes = true;
+        runtime.State.Settings.Appearance.ShowCollapsedDetails = details;
+        var note = new DesktopWidget { Kind = DesktopWidgetKind.Note, MonitorId = monitor.Id,
+            Text = "Before", Bounds = new(32, 80, 180, 180) };
+        runtime.State.Widgets.Add(note);
+        var box = new DesktopBox { MonitorId = monitor.Id, ExpandOnHover = true, Bounds = new(75.2, 24, 300, 288) };
+        runtime.State.Boxes.Add(new DesktopBox { MonitorId = monitor.Id, Bounds = new(188, 110, 260, 204) });
+        runtime.State.Boxes.Add(box);
+        if (covered) runtime.State.Boxes.Add(new DesktopBox { MonitorId = monitor.Id, Bounds = new(282, 142, 236, 154) });
+        runtime.State.Boxes.Add(new DesktopBox { MonitorId = monitor.Id, Bounds = new(720, 440, 220, 170) });
+
+        using var desktop = new System.Windows.Forms.Form();
+        using var form = new DesktopBoxForm(runtime, monitor);
+        form.AttachToDesktop(desktop.Handle);
+        form.SetAcrylicBackground(true);
+        Bitmap? frame = null;
+        form.SetAcrylicFramePresenter((bitmap, _, _) => frame = bitmap);
+        Assert.True(form.RefreshWorkspace(), form.LayerDiagnostic);
+        var animations = (Dictionary<Guid, DesktopBoxForm.BoxHeightAnimation>)Get(form, "_heightAnimations")!;
+        var expanded = (HashSet<Guid>)Get(form, "_hoverExpandedBoxes")!;
+        expanded.Add(box.Id);
+        void CheckFrame(double from, double to, double progress)
+        {
+            var duration = TimeSpan.FromSeconds(60);
+            var start = System.Diagnostics.Stopwatch.GetTimestamp() -
+                (long)(progress * duration.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+            animations[box.Id] = new(from, to, start, duration);
+            Call(form, "OnAnimationFrame", null!, EventArgs.Empty);
+            Assert.True(form.IsLayerReady, form.LayerDiagnostic);
+            using var expected = DesktopLayerBitmapFactory.Create(frame!.Width, frame.Height);
+            Call(form, "PaintAcrylicFrame", expected);
+            Assert.True(Pixels(expected).AsSpan().SequenceEqual(Pixels(frame)), $"Frame mismatch at {progress}");
+        }
+
+        var title = box.Appearance.TitleBarHeight;
+        CheckFrame(title, 288, 0.05);
+        var cache = Get(form, "_acrylicAnimationCache");
+        Assert.NotNull(cache);
+        CheckFrame(title, 288, 0.25);
+        CheckFrame(title, 288, 0.72);
+        Assert.Same(cache, Get(form, "_acrylicAnimationCache"));
+        note.Text = "After";
+        Call(form, "PresentLayer");
+        Assert.NotSame(cache, Get(form, "_acrylicAnimationCache"));
+        CheckFrame(title, 288, 0.9);
+        expanded.Remove(box.Id);
+        CheckFrame(288, title, 0.32);
+        expanded.Add(box.Id);
+        CheckFrame(190, 288, 0.4);
+        expanded.Remove(box.Id);
+        CheckFrame(288, title, 0.88);
+        CheckFrame(288, title, 1);
+        Assert.Null(Get(form, "_acrylicAnimationCache"));
+    });
+
+    private static byte[] Pixels(Bitmap bitmap)
+    {
+        var bits = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            var bytes = new byte[bits.Stride * bits.Height];
+            Marshal.Copy(bits.Scan0, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        finally { bitmap.UnlockBits(bits); }
+    }
+
     [Fact]
     public void EmptyMonitorReleasesItsForegroundAndAllocatesAgainWhenContentReturns() => InSta(() =>
     {
@@ -147,12 +226,12 @@ public sealed class DesktopSurfaceMemoryTests
         Assert.False(surfaces.Contains(form.Handle), "A one-shot input upload must not retain its monitor-sized DIB.");
     }
 
-    private static (CrabDeskRuntime, MonitorLayout) Fixture()
+    private static (CrabDeskRuntime, MonitorLayout) Fixture(double scale = 1)
     {
         var runtime = (CrabDeskRuntime)RuntimeHelpers.GetUninitializedObject(typeof(CrabDeskRuntime));
-        var monitor = new MonitorLayout { Id = "memory-test", DeviceName = "memory-test", IsPrimary = true, DpiScale = 1,
+        var monitor = new MonitorLayout { Id = "memory-test", DeviceName = "memory-test", IsPrimary = true, DpiScale = scale,
             Bounds = new(0, 0, 1000, 700), WorkArea = new(0, 0, 1000, 700),
-            PixelBounds = new(0, 0, 1000, 700), PixelWorkArea = new(0, 0, 1000, 700) };
+            PixelBounds = new(0, 0, 1000 * scale, 700 * scale), PixelWorkArea = new(0, 0, 1000 * scale, 700 * scale) };
         var state = new CrabDeskState();
         state.Settings.Appearance.AnimationEnabled = false;
         Set(runtime, "<State>k__BackingField", state);

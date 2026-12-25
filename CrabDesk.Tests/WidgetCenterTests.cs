@@ -429,7 +429,10 @@ public sealed class WidgetCenterTests : IDisposable
             var original = JsonSerializer.Serialize(widget);
             var normal = WidgetAppearance.Resolve(widget, inherited, true, widgetAcrylic: settings);
             Assert.Equal(normal, WidgetAppearance.Resolve(widget, inherited, true, widgetAcrylic: settings, forceSolid: false));
-            Assert.Equal(kind == DesktopWidgetKind.Lyrics || material != WidgetBackgroundMaterial.Solid, normal.Acrylic);
+            Assert.Equal(kind == DesktopWidgetKind.Lyrics ||
+                material is WidgetBackgroundMaterial.Inherit or WidgetBackgroundMaterial.Acrylic, normal.Acrylic);
+            if (material == WidgetBackgroundMaterial.Transparent && kind != DesktopWidgetKind.Lyrics)
+                Assert.Equal(0, normal.Opacity);
             Assert.Equal(original, JsonSerializer.Serialize(widget));
         }
     }

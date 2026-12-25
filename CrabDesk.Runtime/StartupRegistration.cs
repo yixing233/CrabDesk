@@ -33,14 +33,33 @@ internal static class StartupRegistration
         }
     }
 
-    internal static void NormalizeLaunchCommand(RegistryKey? registryRoot = null, string runKey = RunKey)
+    internal static void NormalizeLaunchCommand(RegistryKey? registryRoot = null, string runKey = RunKey, string? hostPath = null)
     {
-        using var key = (registryRoot ?? Registry.CurrentUser).OpenSubKey(runKey, writable: true);
+        var root = registryRoot ?? Registry.CurrentUser;
+        using var key = root.OpenSubKey(runKey);
         if (key?.GetValue(ValueName) is not string command) return;
-        var executable = GetExecutable(command);
-        if (executable is not null && File.Exists(executable) &&
-            string.Equals(command.Trim(), $"\"{executable}\" --background", StringComparison.OrdinalIgnoreCase))
-            key.SetValue(ValueName, $"\"{executable}\"");
+        hostPath ??= Environment.ProcessPath;
+        if (!File.Exists(hostPath)) return;
+        var normalized = command.Trim();
+        const string background = " --background";
+        if (normalized.EndsWith(background, StringComparison.OrdinalIgnoreCase))
+            normalized = normalized[..^background.Length].TrimEnd();
+        // Only migrate a previous host in this directory, even if its file has already been removed.
+        var legacy = Path.Combine(Path.GetDirectoryName(hostPath)!, "CrabDesk.WinUI.exe");
+        var migrate = Path.GetFileName(hostPath).Equals("CrabDesk.exe", StringComparison.OrdinalIgnoreCase) &&
+                      (normalized.Equals(legacy, StringComparison.OrdinalIgnoreCase) ||
+                       normalized.Equals($"\"{legacy}\"", StringComparison.OrdinalIgnoreCase));
+        var removeBackground = command.Trim().Equals($"\"{hostPath}\" --background", StringComparison.OrdinalIgnoreCase);
+        if (!migrate && !removeBackground) return;
+        try
+        {
+            SetEnabled(true, root, runKey, hostPath);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            // A read-only startup policy should not block desktop initialization.
+            System.Diagnostics.Trace.TraceWarning("Could not migrate CrabDesk startup: {0}", exception.Message);
+        }
     }
 
     private static string? GetExecutable(string? command)

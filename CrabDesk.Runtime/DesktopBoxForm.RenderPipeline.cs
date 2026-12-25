@@ -124,7 +124,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         EnsureGeometry();
         var targetBoxId = _searchingBoxId ?? _hoveredBoxId;
         var geometry = _boxes.LastOrDefault(box => box.Box.Id == targetBoxId);
-        if (geometry is null)
+        if (geometry is null || CompactHeader(geometry) || _heightAnimations.ContainsKey(geometry.Box.Id))
         {
             HideHeaderActionOverlay();
             return true;

@@ -9,7 +9,7 @@ namespace CrabDesk.Runtime;
 internal sealed partial class FileShelfWindow
 {
     private readonly FileShelfTransition _transition = new();
-    private readonly FileShelfTransition _retraction = new();
+    private readonly FileShelfTransition _retraction = new(compact: true);
     private readonly TranslateTransform _shellOffset = new();
     private readonly TranslateTransform _panelOffset = new();
     private readonly TranslateTransform _tabOffset = new();
@@ -101,13 +101,28 @@ internal sealed partial class FileShelfWindow
         View.Tab.Height = tab.Height / scale;
         _tabOffset.X = (tab.X - bounds.X) / scale - progress;
         _tabOffset.Y = (tab.Y - bounds.Y) / scale - progress;
-        // Keep the complete icon centered in the exposed part as the tab slides.
+        // Preserve the full pointer target while only revealing a narrow grip at rest.
         var visibleTab = FileShelfPlacement.Visible(tab, _workArea);
-        _tabIconOffset.X = (visibleTab.X + visibleTab.Width / 2 - tab.X - tab.Width / 2) / scale;
-        _tabIconOffset.Y = (visibleTab.Y + visibleTab.Height / 2 - tab.Y - tab.Height / 2) / scale;
-        var blend = FadeRange(progress, .08, .92);
-        View.Panel.Opacity = blend;
-        View.Tab.Opacity = 1 - blend;
+        var horizontal = _edge is FileShelfDockEdge.Top or FileShelfDockEdge.Bottom;
+        var inset = 4 + 5 * (1 - _retraction.Progress);
+        var margin = _edge switch
+        {
+            FileShelfDockEdge.Left => new Thickness(-12, 3, inset, 3),
+            FileShelfDockEdge.Right => new Thickness(inset, 3, -12, 3),
+            FileShelfDockEdge.Top => new Thickness(3, -12, 3, inset),
+            _ => new Thickness(3, inset, 3, -12)
+        };
+        View.GripFace.Margin = margin;
+        View.Grip.Width = horizontal ? 16 : 3;
+        View.Grip.Height = horizontal ? 3 : 16;
+        _tabIconOffset.X = (visibleTab.X + visibleTab.Width / 2 - tab.X - tab.Width / 2) / scale +
+            (_edge == FileShelfDockEdge.Left ? -inset : _edge == FileShelfDockEdge.Right ? inset : 0) / 2;
+        _tabIconOffset.Y = (visibleTab.Y + visibleTab.Height / 2 - tab.Y - tab.Height / 2) / scale +
+            (_edge == FileShelfDockEdge.Top ? -inset : _edge == FileShelfDockEdge.Bottom ? inset : 0) / 2;
+        View.Grip.Opacity = 1 - FadeRange(_retraction.Progress, .08, .5);
+        View.GripIcon.Opacity = FadeRange(_retraction.Progress, .4, .96);
+        View.Panel.Opacity = FadeRange(progress, .23, .86);
+        View.Tab.Opacity = 1 - FadeRange(progress, .04, .32);
         if (progress > 0) View.Panel.Visibility = Visibility.Visible;
         if (progress < 1) View.Tab.Visibility = Visibility.Visible;
         // Transfer focus before hiding the control. Hover must never activate a background shelf.

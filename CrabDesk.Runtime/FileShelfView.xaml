@@ -1,10 +1,37 @@
 <Grid x:Class="CrabDesk.Runtime.FileShelfView" x:ClassModifier="internal"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      Background="{DynamicResource Surface}" TextElement.Foreground="{DynamicResource Ink}"
+      TextElement.Foreground="{DynamicResource Ink}"
       TextElement.FontSize="13" UseLayoutRounding="True"
       FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
     <Grid.Resources>
+        <Style x:Key="ShelfIcon" TargetType="Path">
+            <Setter Property="Data" Value="M12,3 V13 M8,9 L12,13 16,9 M5,9 L2,15 V19 Q2,21 4,21 H20 Q22,21 22,19 V15 L19,9 M2,15 H7 L9,18 H15 L17,15 H22"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Stroke" Value="{DynamicResource AccentInk}"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeThickness" Value="1.7"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <ControlTemplate x:Key="AccentAction" TargetType="Button">
+            <Border x:Name="Fill" Background="{TemplateBinding Background}" CornerRadius="8">
+                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Fill" Property="Background" Value="#2355CC"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Fill" Property="Background" Value="#2744AF"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter TargetName="Fill" Property="Opacity" Value=".5"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
         <ControlTemplate x:Key="Action" TargetType="ButtonBase">
             <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -42,10 +69,17 @@
         </Style>
         <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
             <Setter Property="FontSize" Value="12"/>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Inset}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
     </Grid.Resources>
     <Canvas>
-        <Border x:Name="Shell" BorderBrush="{DynamicResource Stroke}" Background="{DynamicResource Surface}">
+        <Border x:Name="Shell" BorderBrush="{DynamicResource Stroke}">
             <Canvas ClipToBounds="True">
                 <Grid x:Name="Panel">
                     <Grid Margin="12,10">
@@ -61,7 +95,9 @@
                             <ToggleButton x:Name="Pin" DockPanel.Dock="Right" Width="30" TabIndex="5" Margin="0,0,2,0"
                                           AutomationProperties.Name="保持中转站展开" ToolTip="保持展开"/>
                             <DockPanel x:Name="DragHandle" Background="Transparent" ToolTip="拖动调整位置，靠近屏幕边缘可自动收起">
-                                <Image Source="{DynamicResource ShelfIcon}" Width="28" Height="28" Margin="0,0,8,0"/>
+                                <Border Background="{DynamicResource Tint}" CornerRadius="10" Width="36" Height="36" Margin="0,0,10,0">
+                                    <Path Style="{StaticResource ShelfIcon}" Width="21" Height="20"/>
+                                </Border>
                                 <StackPanel>
                                     <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="Count" FontSize="11" Opacity=".68" TextTrimming="CharacterEllipsis"/>
@@ -69,12 +105,17 @@
                             </DockPanel>
                         </DockPanel>
                         <DockPanel Grid.Row="1" Margin="0,10">
-                            <Button x:Name="Add" DockPanel.Dock="Right" Width="62" TabIndex="0" Background="{DynamicResource Subtle}"
-                                    Margin="6,0,0,0" Content="添加文件"/>
-                            <Border CornerRadius="7" Background="{DynamicResource Subtle}">
+                            <Button x:Name="Add" DockPanel.Dock="Right" Width="80" TabIndex="0" Background="#3266DA" Foreground="White"
+                                    Template="{StaticResource AccentAction}" Margin="8,0,0,0" Height="34" AutomationProperties.Name="添加文件">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M1,7 H13 M7,1 V13" Stroke="White" StrokeThickness="1.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="添加文件" FontSize="12"/>
+                                </StackPanel>
+                            </Button>
+                            <Border CornerRadius="8" Background="{DynamicResource Subtle}" Padding="2">
                                 <UniformGrid Rows="1" x:Name="Modes">
-                                    <RadioButton x:Name="Reference" TabIndex="1" Content="引用原文件"/>
-                                    <RadioButton x:Name="Copy" TabIndex="2" Content="复制到中转站"/>
+                                    <RadioButton x:Name="Reference" TabIndex="1" Content="引用原件" ToolTip="引用原文件"/>
+                                    <RadioButton x:Name="Copy" TabIndex="2" Content="保存副本" ToolTip="复制到中转站"/>
                                 </UniformGrid>
                             </Border>
                         </DockPanel>
@@ -119,13 +160,40 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
-                            <StackPanel x:Name="Empty" VerticalAlignment="Center">
-                                <Image Source="{DynamicResource ShelfIcon}" Width="40" Height="40"/>
-                                <TextBlock Text="拖入文件，随时中转" HorizontalAlignment="Center" Margin="0,6"/>
-                                <Button x:Name="EmptyAdd" TabIndex="4" Content="添加文件" Width="82" Background="{DynamicResource Subtle}"/>
-                            </StackPanel>
+                            <Grid x:Name="Empty">
+                                <Button x:Name="EmptyAdd" TabIndex="4" Height="Auto" Background="{DynamicResource Inset}"
+                                        AutomationProperties.Name="选择文件添加到中转站">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Grid>
+                                                <Rectangle x:Name="DropArea" Fill="{TemplateBinding Background}" RadiusX="12" RadiusY="12"
+                                                           Stroke="{DynamicResource Stroke}" StrokeDashArray="5 4"/>
+                                                <Viewbox StretchDirection="DownOnly" Margin="4">
+                                                    <ContentPresenter/>
+                                                </Viewbox>
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="DropArea" Property="Stroke" Value="{DynamicResource AccentInk}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Opacity" Value=".6"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <StackPanel>
+                                        <Grid Width="58" Height="58">
+                                            <Ellipse Fill="{DynamicResource Tint}"/>
+                                            <Path Style="{StaticResource ShelfIcon}" Width="29" Height="27" StrokeThickness="2"/>
+                                        </Grid>
+                                        <TextBlock Text="拖放文件到这里" HorizontalAlignment="Center" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                                        <TextBlock Text="或点击选择文件" HorizontalAlignment="Center" Foreground="{DynamicResource AccentInk}" FontSize="12"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                             <Border x:Name="DropHint" Background="{DynamicResource Surface}" CornerRadius="8" Visibility="Collapsed"
-                                    BorderBrush="{DynamicResource Selection}" BorderThickness="2" IsHitTestVisible="False">
+                                    BorderBrush="{DynamicResource AccentInk}" BorderThickness="2" IsHitTestVisible="False">
                                 <TextBlock x:Name="DropText" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                         </Grid>
@@ -133,8 +201,26 @@
                                    TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32"/>
                     </Grid>
                 </Grid>
-                <Button x:Name="Tab" Visibility="Collapsed" AutomationProperties.Name="展开文件中转站">
-                    <Image x:Name="TabIcon" Source="{DynamicResource ShelfIcon}" Width="20" Height="20"/>
+                <Button x:Name="Tab" Visibility="Collapsed" AutomationProperties.Name="展开文件中转站" FocusVisualStyle="{x:Null}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <ContentPresenter/>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <Grid Background="Transparent">
+                        <Border x:Name="GripFace" Background="{DynamicResource GripSurface}" BorderThickness="1"
+                                BorderBrush="{DynamicResource Stroke}" CornerRadius="12">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#162945" ShadowDepth="0" BlurRadius="5" Opacity=".20"/>
+                            </Border.Effect>
+                        </Border>
+                        <Grid x:Name="TabIcon" Width="20" Height="20">
+                            <Rectangle x:Name="Grip" Fill="{DynamicResource GripInk}" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5"/>
+                            <Path x:Name="GripIcon" Style="{StaticResource ShelfIcon}" Width="19" Height="18"/>
+                            <Ellipse x:Name="TabIndicator" Width="6" Height="6" VerticalAlignment="Top"
+                                     HorizontalAlignment="Right" Fill="#397EFF" Stroke="{DynamicResource GripSurface}" Visibility="Collapsed"/>
+                        </Grid>
+                    </Grid>
                 </Button>
             </Canvas>
         </Border>

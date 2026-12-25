@@ -1,6 +1,6 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using CrabDesk.Core;
+using CrabDesk.Native;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -113,9 +113,7 @@ internal sealed partial class FileShelfWindow
             {
                 item.IsAvailable = false; Report("文件不存在或无法访问"); _runtime.WidgetChanged(Widget); return;
             }
-            await Task.Run(() => Process.Start(folder
-                ? new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }
-                : new ProcessStartInfo(path) { UseShellExecute = true }));
+            await Task.Run(() => FileOperationService.OpenFile(path, selectInFolder: folder));
         }
         catch (Exception exception) { Report("无法打开文件：" + exception.Message); }
         finally { _interactionDepth--; _outsideSince = 0; }

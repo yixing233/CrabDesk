@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using CrabDesk.Core;
@@ -54,6 +55,8 @@ internal sealed class DesktopWidgetTextVisual : IDisposable
         {
             var visual = new Media.DrawingVisual();
             Media.TextOptions.SetTextRenderingMode(visual, Media.TextRenderingMode.Grayscale);
+            Media.TextOptions.SetTextFormattingMode(visual, Media.TextFormattingMode.Display);
+            Media.TextOptions.SetTextHintingMode(visual, Media.TextHintingMode.Fixed);
             Media.VisualTreeHelper.SetRootDpi(visual, new Wpf.DpiScale(scale, scale));
             using (var drawing = visual.RenderOpen())
             {
@@ -70,9 +73,20 @@ internal sealed class DesktopWidgetTextVisual : IDisposable
             finally { bitmap.UnlockBits(data); }
             _bitmap?.Dispose(); _bitmap = bitmap; _offset = offset;
         }
-        var bounds = new RectangleF((float)(Math.Round(field.X * scale) / scale), (float)(Math.Round(field.Y * scale) / scale),
-            (float)(width / scale), (float)(height / scale));
-        graphics.DrawImage(_bitmap, bounds, new RectangleF(0, 0, width, height), GraphicsUnit.Pixel);
+        // Snap after the host translation so a fractional scroll or monitor
+        // origin never filters an already rasterized row a second time.
+        PointF[] origin = [field.Location];
+        graphics.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, origin);
+        var state = graphics.Save();
+        try
+        {
+            graphics.ResetTransform();
+            graphics.PixelOffsetMode = PixelOffsetMode.None;
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.DrawImage(_bitmap, new Rectangle(Point.Round(origin[0]), _bitmap.Size),
+                0, 0, width, height, GraphicsUnit.Pixel);
+        }
+        finally { graphics.Restore(state); }
         return offset;
     }
 

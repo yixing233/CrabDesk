@@ -5,11 +5,11 @@ namespace CrabDesk.Native;
 
 internal static class MonitorModelName
 {
-    public static string Read(string displayName)
+    public static string Read(ActiveDisplayPaths.Target? target)
     {
+        if (target is null) return "";
         try
         {
-            if (!ActiveDisplayPaths.Read().TryGetValue(displayName, out var target)) return "";
             var parts = target.DevicePath.Replace(@"\\?\", "").Split('#');
             if (parts.Length < 3 || !parts[0].Equals("DISPLAY", StringComparison.OrdinalIgnoreCase)) return "";
             using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + string.Join("\\", parts.Take(3)) + @"\Device Parameters");

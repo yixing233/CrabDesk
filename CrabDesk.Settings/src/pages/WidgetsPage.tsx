@@ -1,3 +1,4 @@
+import { AppearancePreview } from "../components/AppearancePreview";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -15,8 +16,6 @@ import {
   IconArrowLeft,
   IconBrush,
   IconCheck,
-  IconChevronDown,
-  IconFiles,
   IconLayoutDashboard,
   IconPencil,
   IconPlus,
@@ -69,6 +68,7 @@ const SIZE_OPTIONS: Record<WidgetKind, ReadonlyArray<{ value: WidgetSize; label:
 const MATERIAL_OPTIONS: ReadonlyArray<{ value: WidgetBackgroundMaterial; label: string }> = [
   { value: "solid", label: "实色" },
   { value: "acrylic", label: "亚克力" },
+  { value: "transparent", label: "极简透明" },
 ];
 
 const THEME_OPTIONS: ReadonlyArray<{ value: WidgetColorTheme; label: string }> = [
@@ -90,8 +90,6 @@ function size(value: WidgetSize, label: string) {
 export function WidgetsPage(props: WorkspacePageProps) {
   const { snapshot, api, set } = useSettings();
   const [catalog, setCatalog] = useState<WidgetCatalogItem[] | null>(null);
-  const [shelf, setShelf] = useState<WidgetSummary | null>(null);
-  const [shelfExpanded, setShelfExpanded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
@@ -103,7 +101,6 @@ export function WidgetsPage(props: WorkspacePageProps) {
     const [items, monitorList] = await Promise.all([api.listWidgets(), api.getMonitors()]);
     const cards = items.filter(item => item.kind !== "fileShelf");
     setCatalog(cards);
-    setShelf(items.find(item => item.kind === "fileShelf")?.instance ?? null);
     setMonitors(monitorList);
     if (fromHost) {
       const requested = preferredId ? cards.find((item) => item.instance?.id === preferredId)?.instance : null;
@@ -157,12 +154,6 @@ export function WidgetsPage(props: WorkspacePageProps) {
     const id = selected.id;
     void run("update", async () => replaceWidget(await api.updateWidget(id, patch)));
   };
-
-  const updateShelf = (fileShelf: NonNullable<WidgetUpdatePatch["fileShelf"]>) =>
-    void run("fileShelf", async () => {
-      if (shelf) setShelf(await api.updateWidget(shelf.id, { fileShelf }));
-      else if (fileShelf.floatingEnabled) setShelf(await api.addWidget("fileShelf"));
-    });
 
   if (!snapshot) {
     return null;
@@ -224,45 +215,6 @@ export function WidgetsPage(props: WorkspacePageProps) {
                 onChange={(centerEnabled) => void set("widgetAppearance", { centerEnabled })}
                 aria-label="启用组件中心" />
             </div>
-            <div className="widget-tool">
-              <IconFiles size={21} stroke={1.7} />
-              <div>
-                <strong>文件中转站</strong>
-                <div className="setting-row-description">
-                  {shelf?.fileShelf.floatingEnabled
-                    ? `全局悬浮 · 已暂存 ${shelf.fileShelf.itemCount} 个文件`
-                    : "拖入文件暂存，关闭后保留列表"}
-                </div>
-              </div>
-              {shelf?.fileShelf.floatingEnabled && (
-                <Button type="text" size="small" icon={<IconChevronDown size={16} />}
-                  aria-label="中转站设置" aria-expanded={shelfExpanded}
-                  onClick={() => setShelfExpanded(value => !value)} />
-              )}
-              <Switch checked={shelf?.fileShelf.floatingEnabled ?? false}
-                loading={busy === "fileShelf"} aria-label="文件中转站"
-                onChange={(floatingEnabled) => {
-                  if (floatingEnabled) setShelfExpanded(true);
-                  updateShelf({ floatingEnabled });
-                }} />
-            </div>
-            {shelf?.fileShelf.floatingEnabled && shelfExpanded && (
-              <div className="widget-shelf-options">
-                <ToggleRow title="贴边自动收起" checked={shelf.fileShelf.autoHide}
-                  onChange={(autoHide) => updateShelf({ autoHide })} />
-                <SettingRow title="新文件的收集方式">
-                  <Select<"reference" | "copy">
-                    value={shelf.fileShelf.mode}
-                    options={[
-                      { value: "reference", label: "引用原文件" },
-                      { value: "copy", label: "复制到中转站" },
-                    ]}
-                    onChange={(mode) => updateShelf({ mode })}
-                    aria-label="中转站收集方式"
-                  />
-                </SettingRow>
-              </div>
-            )}
           </div>
 
           <div className="gallery-toolbar">
@@ -510,7 +462,7 @@ function WidgetEditor({
         />
 
         <SettingsSection title="外观风格">
-          <SettingRow title="背景材质" description="亚克力保留系统模糊，实色使用纯色面板">
+          <SettingRow title="背景材质" description="亚克力保留背景模糊，极简透明隐藏卡片底色和边框">
             <Select<WidgetBackgroundMaterial>
               className="control-select"
               value={widget.backgroundMaterial}
@@ -990,7 +942,8 @@ function WidgetAppearanceView() {
 
   return (
     <div className="widget-appearance">
-      <SettingsSection title="组件中心">
+      <AppearancePreview mode="widgets" />
+      <SettingsSection title="组件中心" resetGroup="widgetTheme">
         <SettingRow title="组件中心主题" description="只影响悬浮面板，不改变各组件自身配色">
           <Select<ThemeMode>
             className="control-select"
@@ -1006,7 +959,7 @@ function WidgetAppearanceView() {
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection title="组件圆角">
+      <SettingsSection title="组件圆角" resetGroup="widgetCorners">
         <SliderRow
           title="圆角半径"
           description="统一应用于实色和亚克力组件，0 为直角"
@@ -1019,7 +972,7 @@ function WidgetAppearanceView() {
         />
       </SettingsSection>
 
-      <SettingsSection title="组件亚克力">
+      <SettingsSection title="组件亚克力" resetGroup="widgetAcrylic">
         <ToggleRow
           title="跟随盒子外观"
           description={
@@ -1032,47 +985,49 @@ function WidgetAppearanceView() {
             void set("widgetAppearance", { acrylic: { ...acrylic, followBoxAppearance } })
           }
         />
-        <ColorRow
-          title="背景颜色"
-          description="统一应用于所有亚克力组件，包括歌词的亚克力背景"
-          value={acrylic.background}
-          disabled={acrylic.followBoxAppearance || !acrylicSupported}
-          onChange={(background) =>
-            void set("widgetAppearance", { acrylic: { ...acrylic, background } })
-          }
-        />
-        <SliderRow
-          title="背景不透明度"
-          value={acrylic.backgroundOpacity}
-          min={0}
-          max={100}
-          unit="%"
-          disabled={acrylic.followBoxAppearance || !acrylicSupported}
-          onChange={(backgroundOpacity) =>
-            applyLocal("widgetAppearance", {
-              acrylic: { ...acrylic, backgroundOpacity },
-            })
-          }
-          onChangeComplete={(backgroundOpacity) =>
-            void commit("widgetAppearance", {
-              acrylic: { ...acrylic, backgroundOpacity },
-            })
-          }
-        />
-        <SliderRow
-          title="模糊强度"
-          value={acrylic.blurStrength}
-          min={0}
-          max={100}
-          unit="%"
-          disabled={acrylic.followBoxAppearance || !acrylicSupported}
-          onChange={(blurStrength) =>
-            applyLocal("widgetAppearance", { acrylic: { ...acrylic, blurStrength } })
-          }
-          onChangeComplete={(blurStrength) =>
-            void commit("widgetAppearance", { acrylic: { ...acrylic, blurStrength } })
-          }
-        />
+        {!acrylic.followBoxAppearance && acrylicSupported && (
+          <>
+            <ColorRow
+              title="背景颜色"
+              description="统一应用于所有亚克力组件，包括歌词的亚克力背景"
+              value={acrylic.background}
+              onPreview={(background) => applyLocal("widgetAppearance", { acrylic: { ...acrylic, background } })}
+              onChange={(background) =>
+                void set("widgetAppearance", { acrylic: { ...acrylic, background } })
+              }
+            />
+            <SliderRow
+              title="背景不透明度"
+              value={acrylic.backgroundOpacity}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(backgroundOpacity) =>
+                applyLocal("widgetAppearance", {
+                  acrylic: { ...acrylic, backgroundOpacity },
+                })
+              }
+              onChangeComplete={(backgroundOpacity) =>
+                void commit("widgetAppearance", {
+                  acrylic: { ...acrylic, backgroundOpacity },
+                })
+              }
+            />
+            <SliderRow
+              title="模糊强度"
+              value={acrylic.blurStrength}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(blurStrength) =>
+                applyLocal("widgetAppearance", { acrylic: { ...acrylic, blurStrength } })
+              }
+              onChangeComplete={(blurStrength) =>
+                void commit("widgetAppearance", { acrylic: { ...acrylic, blurStrength } })
+              }
+            />
+          </>
+        )}
         {acrylicSupported ? null : (
           <SettingRow
             title="当前系统不支持"

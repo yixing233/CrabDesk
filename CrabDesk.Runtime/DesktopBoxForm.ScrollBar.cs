@@ -19,7 +19,7 @@ internal sealed partial class DesktopBoxForm
 
     private VerticalScrollBarLayout? GetScrollBarLayout(BoxGeometry geometry)
     {
-        if (geometry.IsCollapsed ||
+        if (geometry.IsCollapsed || _heightAnimations.ContainsKey(geometry.Box.Id) ||
             _runtime.AreDesktopItemsHidden ||
             !_runtime.State.Settings.Appearance.ShowBoxScrollBar)
         {

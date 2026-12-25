@@ -15,6 +15,7 @@ internal abstract partial class WidgetSurfaceController : Forms.Form, IWidgetHos
     private bool _widgetResourcesDisposed;
     private int _interactionDepth;
     private readonly Dictionary<string, Bitmap?> _widgetFileIcons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DesktopBoxTextRenderer _widgetLabels = new();
     [ThreadStatic] private static IWidgetHostContext? _currentWidgetHost;
 
     protected WidgetSurfaceController(CrabDeskRuntime runtime, MonitorLayout monitor)
@@ -134,6 +135,7 @@ internal abstract partial class WidgetSurfaceController : Forms.Form, IWidgetHos
             DismissWidgetInputs();
             _resourcesDisposed = true;
             DisposeLyricsVisuals();
+            _widgetLabels.Dispose();
             _controlPopup?.Dispose(); _microphonePopup?.Dispose(); _controlMixerPopup?.Dispose();
             _controlDeviceMenu?.Dispose(); _todoDeleteMenu?.Dispose(); _controlArtwork?.Dispose();
             _widgetTimer?.Dispose(); _calendarToolTipBitmap?.Dispose();

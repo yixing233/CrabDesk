@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Drawing;
 using CrabDesk.Core;
+using CrabDesk.Core.SettingsProtocol;
 using CrabDesk.Native;
 using Windows.UI.Composition;
 
@@ -459,8 +460,8 @@ public sealed partial class CrabDeskRuntime : IDisposable
             cachedUpdate.CachedIsPrerelease,
             cachedUpdate.CachedETag,
             cachedMessage);
+        StartupRegistration.NormalizeLaunchCommand();
         State.Settings.StartWithWindows = StartupRegistration.IsEnabled();
-        if (State.Settings.StartWithWindows) StartupRegistration.NormalizeLaunchCommand();
         _trayIcon = new CrabDeskTrayIcon(() => RequestShowSettings(), () => RequestShowSettings("widgets"),
             () => SetPaused(!IsPaused), RequestExit, () => IsPaused, ApplyContextMenuTheme,
             OnTrayLeftClick, ToggleWidgetCenter, () => State.Settings.WidgetCenter.Enabled);
@@ -2977,6 +2978,14 @@ public sealed partial class CrabDeskRuntime : IDisposable
         NotifyWorkspaceChanged(true);
     }
 
+    public void SetCollapsedBoxStyle(bool? compact, bool? showDetails)
+    {
+        var appearance = State.Settings.Appearance;
+        if (compact.HasValue) appearance.CompactCollapsedBoxes = compact.Value;
+        if (showDetails.HasValue) appearance.ShowCollapsedDetails = showDetails.Value;
+        NotifyWorkspaceChanged(true);
+    }
+
     public void SetHoverFeedback(bool enabled)
     {
         State.Settings.Appearance.HoverFeedback = enabled;
@@ -3069,6 +3078,17 @@ public sealed partial class CrabDeskRuntime : IDisposable
         NotifyWorkspaceChanged(true);
     }
 
+    public void SetAppIconGeometry(int? sizePercent, int? cornerPercent)
+    {
+        var appearance = State.Settings.Appearance;
+        var size = Math.Clamp(sizePercent ?? appearance.AppIconSizePercent, AppIconGeometry.MinSize, AppIconGeometry.MaxSize);
+        var corner = Math.Clamp(cornerPercent ?? appearance.AppIconCornerPercent, AppIconGeometry.MinCorner, AppIconGeometry.MaxCorner);
+        if (appearance.AppIconSizePercent == size && appearance.AppIconCornerPercent == corner) return;
+        appearance.AppIconSizePercent = size;
+        appearance.AppIconCornerPercent = corner;
+        NotifyWorkspaceChanged(true);
+    }
+
     public void SetIconSkinPlates(string appPlate, string folderPlate)
     {
         if (!IsSkinColor(appPlate) || !IsSkinColor(folderPlate)) return;
@@ -3102,6 +3122,8 @@ public sealed partial class CrabDeskRuntime : IDisposable
             appearance.IconSkinBadgeColor) with
         {
             ShowShortcutArrow = appearance.ShowShortcutArrow,
+            AppSizePercent = appearance.AppIconSizePercent,
+            AppCornerPercent = appearance.AppIconCornerPercent,
             Style = appearance.IconSkinStyle
         };
     }
@@ -4221,6 +4243,14 @@ public sealed partial class CrabDeskRuntime : IDisposable
             box.Appearance.ShowItemLabels = enabled;
         }
         NotifyBoxWorkspaceChanged(boxId);
+    }
+
+    public void ResetAppearanceGroup(AppearanceGroup group)
+    {
+        AppearanceDefaults.Restore(State.Settings, State.Boxes, group);
+        if (group is AppearanceGroup.BoxGrid or AppearanceGroup.BoxView)
+            LayoutCoordinator.NormalizeForMonitors(State, Monitors);
+        NotifyWorkspaceChanged(true);
     }
 
     public void ResetAppearance()

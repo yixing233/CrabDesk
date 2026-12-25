@@ -21,7 +21,7 @@ internal sealed partial class DesktopBoxForm
                 string.Equals(peer.MonitorId, _monitor.Id, StringComparison.OrdinalIgnoreCase)).Select(peer => peer.Bounds)
             .Concat(_runtime.State.Boxes.Where(peer =>
                 string.Equals(peer.MonitorId, _monitor.Id, StringComparison.OrdinalIgnoreCase))
-                .Select(peer => peer.Bounds with { Height = GetVisualBoxHeight(peer) }));
+                .Select(peer => VisualBoxBounds(peer, GetVisualBoxHeight(peer))));
         var snapped = DesktopBoxAlignmentEngine.SnapResize(next, _widgetResizeEdges, peers, workArea);
         next = snapped.Bounds;
         // Set the guides before the equality check: a snap that lands the card

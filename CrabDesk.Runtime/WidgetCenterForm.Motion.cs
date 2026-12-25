@@ -22,7 +22,7 @@ internal sealed partial class WidgetCenterForm
     internal static int PanelMotionOffset(int from, int to, double progress)
     {
         progress = Math.Clamp(progress, 0, 1);
-        var eased = 1 - Math.Pow(1 - progress, 3);
+        var eased = DesktopMotion.Open(progress);
         return (int)Math.Round(from + (to - from) * eased);
     }
 

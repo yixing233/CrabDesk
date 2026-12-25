@@ -17,7 +17,8 @@ public sealed class SettingsProtocolTests
         var result = Assert.IsType<HelloResult>(response.Result);
         Assert.Equal(1, result.ProtocolVersion);
         Assert.Equal("session-abc", result.SessionId);
-        Assert.Equal(new[] { "general", "appearance", "widgets", "boxes", "hotkeys", "backup", "about", "organization", "ai" }, result.Routes);
+        Assert.Equal(new[] { "general", "hotkeys", "desktop-icons", "appearance", "widgets",
+            "boxes", "organization", "file-shelf", "backup", "about", "ai" }, result.Routes);
         Assert.True(result.Capabilities.AcrylicSupported);
         Assert.Contains("Arial", result.Capabilities.FontFamilies);
         Assert.Contains(result.Capabilities.WebSearchProviders, item => item.Id == "tavily");
@@ -272,6 +273,28 @@ public sealed class SettingsProtocolTests
     }
 
     [Fact]
+    public void CollapsedStyleKeepsLegacyPreferencesAndResetsWithTitleLayout()
+    {
+        var settings = new AppSettings
+        {
+            Appearance = JsonSerializer.Deserialize<GlobalAppearanceSettings>("""{"CompactCollapsedBoxes":false}""")!
+        };
+        var old = SettingsSnapshot.Capture(settings).Appearance.TitleBar;
+        Assert.False(old.CompactCollapsed);
+        Assert.True(old.ShowCollapsedDetails);
+
+        settings.Appearance.CompactCollapsedBoxes = true;
+        settings.Appearance.ShowCollapsedDetails = false;
+        settings.Appearance = JsonSerializer.Deserialize<GlobalAppearanceSettings>(JsonSerializer.Serialize(settings.Appearance))!;
+        AppearanceDefaults.Restore(settings, [], AppearanceGroup.TitleText);
+        var title = SettingsSnapshot.Capture(settings).Appearance.TitleBar;
+        Assert.True(title.CompactCollapsed);
+        Assert.False(title.ShowCollapsedDetails);
+        AppearanceDefaults.Restore(settings, [], AppearanceGroup.TitleLayout);
+        Assert.True(SettingsSnapshot.Capture(settings).Appearance.TitleBar.ShowCollapsedDetails);
+    }
+
+    [Fact]
     public void SnapshotUsesTheFirstBoxAndResolvesLegacyOpacityAndArgb()
     {
         var host = new Host { FirstBox = new DesktopBox { ViewMode = BoxViewMode.List } };
@@ -298,6 +321,7 @@ public sealed class SettingsProtocolTests
     [InlineData("settings.setWidgetAppearance", """{"acrylic":{"followBoxAppearance":false,"background":"#123456","backgroundOpacity":60,"blurStrength":80}}""")]
     [InlineData("settings.setBoxSurface", """{"borderColor":"auto","backgroundOpacity":0}""")]
     [InlineData("settings.setTitleBar", """{"fontFamily":"Arial","fontSize":10.5}""")]
+    [InlineData("settings.setTitleBar", """{"compactCollapsed":true,"showCollapsedDetails":false}""")]
     [InlineData("settings.setIcons", """{"viewMode":"list","sortMode":"modified","labelFontSize":8.5}""")]
     [InlineData("settings.setDesktopIconLabel", """{"customEnabled":false}""")]
     [InlineData("settings.setIconSkin", """{"style":"gradient","enabled":true,"showShortcutArrow":false}""")]
@@ -326,6 +350,10 @@ public sealed class SettingsProtocolTests
     [InlineData("settings.setWidgetAppearance", """{"centerThemeMode":"night"}""")]
     [InlineData("settings.setWidgetAppearance", """{"cornerRadius":21}""")]
     [InlineData("settings.setIconSkin", """{"appPlate":"#FFFFZZ"}""")]
+    [InlineData("settings.setIconSkin", """{"appSizePercent":71}""")]
+    [InlineData("settings.setIconSkin", """{"appSizePercent":101}""")]
+    [InlineData("settings.setIconSkin", """{"appCornerPercent":-1}""")]
+    [InlineData("settings.setIconSkin", """{"appCornerPercent":33}""")]
     [InlineData("settings.setIcons", """{"viewMode":"0"}""")]
     [InlineData("settings.setGeneral", """{"launchToTray":true,"unknown":false}""")]
     [InlineData("settings.setGeneral", """{"themeMode":null}""")]
@@ -335,6 +363,9 @@ public sealed class SettingsProtocolTests
     [InlineData("settings.setDesktopIconLabel", """{"customEnabled":false,"fontSize":9}""")]
     [InlineData("settings.setIconSkin", "{}")]
     [InlineData("settings.resetAppearance", """{"accidental":true}""")]
+    [InlineData("settings.resetAppearanceGroup", """{"group":"unknown"}""")]
+    [InlineData("settings.resetAppearanceGroup", """{"group":"1"}""")]
+    [InlineData("settings.resetAppearanceGroup", """{"group":"highlight","all":true}""")]
     public async Task InvalidPatchDoesNotApplyAnyField(string method, string json)
     {
         var host = new Host();
@@ -345,10 +376,26 @@ public sealed class SettingsProtocolTests
     }
 
     [Fact]
+    public async Task GroupResetIsRevisionCheckedAndNeverFallsBackToFullReset()
+    {
+        var host = new Host();
+        foreach (var group in Enum.GetValues<AppearanceGroup>())
+        {
+            var patch = new { group = JsonNamingPolicy.CamelCase.ConvertName(group.ToString()) };
+            var stale = Request("old", "settings.resetAppearanceGroup", new { patch, expectedRevision = 0 });
+            Assert.Equal("revisionConflict", (await host.Handler.HandleAsync(stale)).Error?.Code);
+            var response = await host.Handler.HandleAsync(Request("g", "settings.resetAppearanceGroup", new { patch }));
+            Assert.Null(response.Error);
+            Assert.Equal(new SettingsPatch.ResetAppearanceGroup(group), host.Patches.Last());
+        }
+        Assert.Equal(Enum.GetValues<AppearanceGroup>().Length, host.Patches.Count);
+    }
+
+    [Fact]
     public async Task PatchAndResetObserveExternalChangesAndRejectStaleRevisions()
     {
         var host = new Host();
-        var patch = new { enabled = true, style = "gradient", showShortcutArrow = false };
+        var patch = new { enabled = true, style = "gradient", showShortcutArrow = false, appSizePercent = 88, appCornerPercent = 0 };
         var request = Request("p", "settings.setIconSkin", new { patch, expectedRevision = 1 });
         var response = await host.Handler.HandleAsync(request);
         var snapshot = Assert.IsType<SettingsSnapshot>(response.Result);
@@ -356,13 +403,18 @@ public sealed class SettingsProtocolTests
         Assert.True(snapshot.Appearance.IconSkin.Enabled);
         Assert.False(snapshot.Appearance.IconSkin.ShowShortcutArrow);
         Assert.Equal("gradient", snapshot.Appearance.IconSkin.Style);
+        Assert.Equal(88, snapshot.Appearance.IconSkin.AppSizePercent);
+        Assert.Equal(0, snapshot.Appearance.IconSkin.AppCornerPercent);
         Assert.Equal("revisionConflict", (await host.Handler.HandleAsync(request)).Error?.Code);
         host.Settings.ShowHiddenFiles = true;
         var reset = Request("r", "settings.resetAppearance", new { expectedRevision = 2 });
         Assert.Equal(3, (await host.Handler.HandleAsync(reset)).Error?.Revision);
         Assert.Single(host.Patches);
         var success = await host.Handler.HandleAsync(Request("r", "settings.resetAppearance", new { expectedRevision = 3 }));
-        Assert.False(Assert.IsType<SettingsSnapshot>(success.Result).Appearance.IconSkin.Enabled);
+        var resetSkin = Assert.IsType<SettingsSnapshot>(success.Result).Appearance.IconSkin;
+        Assert.False(resetSkin.Enabled);
+        Assert.Equal(96, resetSkin.AppSizePercent);
+        Assert.Equal(27, resetSkin.AppCornerPercent);
     }
 
     [Fact]
@@ -423,6 +475,8 @@ public sealed class SettingsProtocolTests
             if (patch is SettingsPatch.IconSkin skin)
             {
                 if (skin.Enabled is { } enabled) Settings.Appearance.IconSkinEnabled = enabled;
+                if (skin.AppSizePercent is { } size) Settings.Appearance.AppIconSizePercent = size;
+                if (skin.AppCornerPercent is { } corner) Settings.Appearance.AppIconCornerPercent = corner;
                 if (skin.ShowShortcutArrow is { } arrow) Settings.Appearance.ShowShortcutArrow = arrow;
                 if (SettingsProtocolJson.TryParseIconSkinStyle(skin.Style, out var style))
                     Settings.Appearance.IconSkinStyle = style;

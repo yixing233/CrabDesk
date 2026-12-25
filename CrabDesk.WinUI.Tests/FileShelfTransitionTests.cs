@@ -6,6 +6,29 @@ namespace CrabDesk.WinUI.Tests;
 
 public sealed class FileShelfTransitionTests
 {
+    [Theory]
+    [InlineData(false, true, .30, .26, .23)]
+    [InlineData(false, false, .22, .36, .62)]
+    [InlineData(true, true, .16, .24, .34)]
+    [InlineData(true, false, .19, .24, .34)]
+    public void CubicMidpointAndDurationAreIndependentOfFrameTiming(
+        bool compact, bool expanding, double duration, double x1, double x2)
+    {
+        var motion = new FileShelfTransition(compact);
+        motion.Reset(!expanding);
+        motion.SetTarget(expanding);
+        // At t = 1/2 the Bernstein weights are 1/8, 3/8, 3/8, 1/8.
+        var midpoint = duration * (3 * (x1 + x2) + 1) / 8;
+        motion.Advance(.013);
+        motion.Advance(midpoint - .013);
+        Assert.Equal(.5, motion.Progress, 6);
+        motion.Advance(duration - midpoint - .001);
+        Assert.True(motion.IsRunning);
+        motion.Advance(.0011);
+        Assert.False(motion.IsRunning);
+        Assert.Equal(expanding ? 1d : 0d, motion.Progress);
+    }
+
     [Fact]
     public void OpeningStartsGentlyBeforeReachingFullSpeed()
     {

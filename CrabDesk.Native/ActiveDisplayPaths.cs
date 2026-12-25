@@ -4,7 +4,17 @@ namespace CrabDesk.Native;
 
 internal static class ActiveDisplayPaths
 {
-    internal sealed record Target(string DevicePath, string FriendlyName);
+    internal sealed record Target(string DevicePath, string FriendlyName, uint Technology)
+    {
+        // DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY: LVDS, embedded DisplayPort,
+        // embedded UDI and INTERNAL. OTHER does not identify a connector.
+        internal bool? IsInternal => Technology switch
+        {
+            6 or 11 or 13 or 0x80000000 => true,
+            uint.MaxValue => null,
+            _ => false
+        };
+    }
 
     public static IReadOnlyDictionary<string, Target> Read()
     {
@@ -25,7 +35,7 @@ internal static class ActiveDisplayPaths
                     var source = new SourceName { Header = new() { Type = 1, Size = (uint)Marshal.SizeOf<SourceName>(), Adapter = path.Source.Adapter, Id = path.Source.Id } };
                     var target = new TargetName { Header = new() { Type = 2, Size = (uint)Marshal.SizeOf<TargetName>(), Adapter = path.Target.Adapter, Id = path.Target.Id } };
                     if (GetSourceName(ref source) != 0 || GetTargetName(ref target) != 0 || string.IsNullOrEmpty(source.Name) || string.IsNullOrEmpty(target.DevicePath)) continue;
-                    result.TryAdd(source.Name, new(target.DevicePath, target.FriendlyName ?? ""));
+                    result.TryAdd(source.Name, new(target.DevicePath, target.FriendlyName ?? "", path.Target.Technology));
                 }
                 return result;
             }

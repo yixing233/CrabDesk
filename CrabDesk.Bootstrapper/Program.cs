@@ -70,7 +70,8 @@ internal static class Program
             .Where(dependency => !DependencyDetector.IsInstalled(dependency))
             .ToArray();
 
-        EnsureSufficientDiskSpace(missing.Length, args);
+        var installPath = ResolveInstallPath(args);
+        EnsureSufficientDiskSpace(missing.Length, installPath);
 
         var temporaryRoot = Path.Combine(
             Path.GetTempPath(),
@@ -118,7 +119,7 @@ internal static class Program
 
             var payloadExitCode = RunInstaller(
                 payloadPath,
-                BuildPayloadArguments(args),
+                BuildPayloadArguments(args, installPath),
                 elevate: true);
             if (!SetupPolicy.IsSuccessfulInstallerExitCode(payloadExitCode))
             {
@@ -134,10 +135,8 @@ internal static class Program
                 return 3010;
             }
 
-            if (!restartRequired)
-            {
-                TryLaunchInstalledApp();
-            }
+            var host = DependencyDetector.VerifyInstallation(installPath, GetRequiredMetadata(metadata, "ReleaseVersion"));
+            Process.Start(new ProcessStartInfo(host) { UseShellExecute = true });
             return 0;
         }
         finally
@@ -260,15 +259,17 @@ internal static class Program
         await target.FlushAsync();
     }
 
-    private static IReadOnlyList<string> BuildPayloadArguments(string[] setupArguments)
+    private static IReadOnlyList<string> BuildPayloadArguments(string[] setupArguments, string installPath)
     {
         var forwarded = setupArguments
-            .Where(argument => argument.StartsWith("/", StringComparison.Ordinal))
+            .Where(argument => argument.StartsWith("/", StringComparison.Ordinal) &&
+                               !argument.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase))
             .ToList();
         if (forwarded.Count == 0)
         {
             forwarded.AddRange(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]);
         }
+        forwarded.Add($"/DIR={installPath}");
         return forwarded;
     }
 
@@ -332,7 +333,17 @@ internal static class Program
         return SetupPolicy.WaitForInstaller(process);
     }
 
-    private static void EnsureSufficientDiskSpace(int missingDependencyCount, string[]? setupArguments = null)
+    private static string ResolveInstallPath(string[] args)
+    {
+        var dir = args.LastOrDefault(arg => arg.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase));
+        if (dir != null)
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir[5..].Trim().Trim('"')));
+        if (DependencyDetector.TryGetExistingInstallation(out var installed, out _) && installed != null)
+            return Path.TrimEndingDirectorySeparator(installed);
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "CrabDesk");
+    }
+
+    private static void EnsureSufficientDiskSpace(int missingDependencyCount, string installPath)
     {
         var payloadBytes = 0L;
         try
@@ -345,12 +356,6 @@ internal static class Program
         }
 
         var required = SetupPolicy.CalculateRequiredSpaceBytes(payloadBytes, missingDependencyCount);
-        var installPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "CrabDesk");
-        var dirArgument = setupArguments?.FirstOrDefault(arg => arg.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrWhiteSpace(dirArgument))
-        {
-            installPath = dirArgument[5..].Trim().Trim('"');
-        }
         EnsurePathHasSpace(installPath, payloadBytes + SetupPolicy.DiskSafetyMarginBytes, "目标磁盘");
         EnsurePathHasSpace(Path.GetTempPath(), required, "临时文件磁盘");
     }
@@ -361,19 +366,6 @@ internal static class Program
             !SetupPolicy.HasSufficientSpace(available, required))
         {
             throw new IOException($"安装所需空间约 {required / (1024 * 1024)} MB，但{label}仅剩 {available / (1024 * 1024)} MB。");
-        }
-    }
-
-    private static void TryLaunchInstalledApp()
-    {
-        var candidate = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs",
-            "CrabDesk",
-            "CrabDesk.exe");
-        if (File.Exists(candidate))
-        {
-            Process.Start(new ProcessStartInfo(candidate) { UseShellExecute = true });
         }
     }
 

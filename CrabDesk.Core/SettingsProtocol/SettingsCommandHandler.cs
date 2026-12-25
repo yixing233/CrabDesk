@@ -27,7 +27,8 @@ public interface ISettingsRuntime
 public sealed class SettingsCommandHandler
 {
     public const int ProtocolVersion = 1;
-    public static readonly string[] Routes = ["general", "appearance", "widgets", "boxes", "hotkeys", "backup", "about", "organization", "ai"];
+    public static readonly string[] Routes = ["general", "hotkeys", "desktop-icons", "appearance", "widgets",
+        "boxes", "organization", "file-shelf", "backup", "about", "ai"];
 
     private readonly Func<AppSettings> _readSettings;
     private readonly Action<IconSkinStyle> _applyIconSkinStyle;
@@ -97,6 +98,7 @@ public sealed class SettingsCommandHandler
             case SettingsProtocolMethods.Backup:
             case SettingsProtocolMethods.Updates:
             case SettingsProtocolMethods.ResetAppearance:
+            case SettingsProtocolMethods.ResetAppearanceGroup:
                 break;
             default:
                 return Handle(request);

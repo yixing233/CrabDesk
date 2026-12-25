@@ -3,9 +3,14 @@ namespace CrabDesk.Core;
 /// <summary>Shared semantic colors and filled symbols for widget contents.</summary>
 public static class WidgetContentVisuals
 {
+    public const float HeadingSize = 14;
+    public const float BodySize = 13;
+    public const float CaptionSize = 11;
+    public const int InnerRadius = 11;
+    public const int ContentInset = 14;
     public static LayoutRect CardHeading(DesktopWidgetKind kind, double width, double cornerRadius)
     {
-        var left = 12d;
+        var left = (double)ContentInset;
         if (kind == DesktopWidgetKind.FileShelf)
         {
             var add = WidgetFileShelfPresentation.AddButton(cornerRadius);
@@ -22,7 +27,7 @@ public static class WidgetContentVisuals
     }
 
     public const int ControlTileRadius = 12;
-    public const int ControlRowRadius = 9;
+    public const int ControlRowRadius = InnerRadius;
     public const int ControlGroupRadius = 12;
     public const double ControlGroupTint = .055;
 
@@ -30,9 +35,9 @@ public static class WidgetContentVisuals
         => pressed ? .14 : hovered ? .10 : .045;
 
     public const int MetricRowOpacity = 12;
-    public const int SliderTrackOpacity = 32;
-    public const double SliderTrackHeight = 3;
-    public const double SliderThumbDiameter = 9;
+    public const int SliderTrackOpacity = 42;
+    public const double SliderTrackHeight = 4;
+    public const double SliderThumbDiameter = 10;
 
     public static string PerformanceAsset(int index) => index switch
     { 0 => "content-cpu", 1 => "content-gpu", 2 => "content-memory", _ => "content-disk" };

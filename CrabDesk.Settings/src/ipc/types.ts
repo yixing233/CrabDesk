@@ -41,6 +41,8 @@ export interface BoxSurfaceSettings {
 }
 
 export interface TitleBarSettings {
+  compactCollapsed: boolean;
+  showCollapsedDetails: boolean;
   height: number;
   color: string;
   fontFamily: string;
@@ -69,6 +71,8 @@ export interface DesktopIconLabelSettings {
 export interface IconSkinSettings {
   enabled: boolean;
   style: IconSkinStyle;
+  appSizePercent: number;
+  appCornerPercent: number;
   showShortcutArrow: boolean;
   appPlate: string;
   folderPlate: string;
@@ -237,6 +241,8 @@ export interface BoxSummary {
   id: string;
   title: string;
   monitorId: string;
+  monitorLabel?: string | null;
+  itemCount?: number | null;
   isMappedFolder: boolean;
   isSystemBox: boolean;
   mappedFolderPath: string | null;
@@ -272,7 +278,7 @@ export type WidgetSize =
   | "custom"
   | "panel";
 
-export type WidgetBackgroundMaterial = "solid" | "acrylic";
+export type WidgetBackgroundMaterial = "solid" | "acrylic" | "transparent";
 export type WidgetColorTheme = "signature" | "light" | "dark";
 export type NetworkDisplayMode = "details" | "speeds" | "curve";
 export type NetworkProcessSort = "download" | "upload";
@@ -423,6 +429,14 @@ export interface OrganizationSettings {
   reassignExistingItems: boolean;
 }
 
+/** Display-only destination resolved by the host. The saved binding can be different. */
+export interface OrganizationDestination {
+  boxId: string;
+  boxTitle: string;
+  tabId?: string | null;
+  tabTitle?: string | null;
+}
+
 export interface OrganizationRule {
   id: string;
   title: string;
@@ -433,6 +447,7 @@ export interface OrganizationRule {
   extensions: string[];
   action: OrganizationRuleAction;
   targetBoxId: string | null;
+  resolvedTarget?: OrganizationDestination | null;
 }
 
 export interface OrganizationDecision {
@@ -442,6 +457,8 @@ export interface OrganizationDecision {
   ruleTitle: string;
   action: OrganizationRuleAction;
   targetBoxId: string | null;
+  targetTabId?: string | null;
+  resolvedTarget?: OrganizationDestination | null;
 }
 
 export interface OrganizationApplyResult {
@@ -619,7 +636,8 @@ export interface SettingsApi {
     expectedRevision?: number,
   ): Promise<SettingsSnapshot>;
   setIconSkin(patch: Partial<IconSkinSettings>, expectedRevision?: number): Promise<SettingsSnapshot>;
-  resetAppearance(expectedRevision?: number): Promise<SettingsSnapshot>;
+  resetAppearance(expectedRevision?: number, group?: import("../state/appearanceGroups").AppearanceGroup): Promise<SettingsSnapshot>;
+  previewIcons?(skin: IconSkinSettings): Promise<(string | null)[]>;
   setHotkeys(patch: Partial<HotkeysSettings>, expectedRevision?: number): Promise<SettingsSnapshot>;
   setBackup(patch: Partial<BackupSettings>, expectedRevision?: number): Promise<SettingsSnapshot>;
   setUpdates(patch: Partial<UpdateSettings>, expectedRevision?: number): Promise<SettingsSnapshot>;
@@ -628,6 +646,7 @@ export interface SettingsApi {
     expectedRevision?: number,
   ): Promise<SettingsSnapshot>;
   getOrganization(): Promise<OrganizationWorkspace>;
+  resolveOrganizationRule(rule: OrganizationRule): Promise<OrganizationDestination | null>;
   setOrganization(patch: Partial<OrganizationSettings>): Promise<OrganizationSettings>;
   saveOrganizationRule(rule: OrganizationRule): Promise<OrganizationRule>;
   deleteOrganizationRules(ids: string[]): Promise<void>;

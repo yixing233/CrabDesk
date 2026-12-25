@@ -14,6 +14,143 @@ namespace CrabDesk.WinUI.Tests;
 public sealed class AcrylicHostWindowTests
 {
     [Fact]
+    public void PinnedShellUsesTheBottomOfTheApplicationBandWithoutPromotingTheHost()
+    {
+        RunInSta(() =>
+        {
+            var view = DesktopHostService.FindDesktopView();
+            var root = NativeMethods.GetAncestor(view, 2);
+            if (root == IntPtr.Zero || root != GetShellWindow() || GetWindow(root, GwHwndNext) != IntPtr.Zero)
+                return; // WorkerW and raised desktops use an explicit insertion point.
+
+            using var host = TestWindow();
+            using var ordinary = TestWindow();
+            ordinary.Show();
+            host.Show();
+            var active = GetActiveWindow();
+            using var observer = new OrderObserver(host.Handle, ordinary.Handle);
+            var anchors = new List<IntPtr>();
+            bool Position(IntPtr window, IntPtr anchor, uint flags)
+            {
+                anchors.Add(anchor);
+                return SetWindowPos(window, anchor, 0, 0, 0, 0, flags);
+            }
+
+            Assert.True(DesktopAcrylicWindowTools.PlaceAtDesktop(host.Handle, view, Position));
+            Assert.Equal(new IntPtr(1), Assert.Single(anchors)); // HWND_BOTTOM
+            Assert.Equal(0, observer.TopmostFrames);
+            Assert.Equal(active, GetActiveWindow());
+            Assert.True(DesktopAcrylicWindowTools.IsReadyAtDesktop(host.Handle, view));
+        });
+    }
+
+    [Fact]
+    public void InitialShowCompletesBeforeRepairingAnUnsettledDesktopOrder()
+    {
+        RunInSta(() =>
+        {
+            using var desktop = TestWindow();
+            using var ordinary = TestWindow();
+            desktop.Show();
+            ordinary.Show();
+            SetWindowLongPtr(desktop.Handle, -8, IntPtr.Zero);
+            SetWindowLongPtr(ordinary.Handle, -8, IntPtr.Zero);
+            using var host = new DesktopAcrylicHost(desktop.Handle, [TestMonitor()]);
+            DesktopAcrylicWindowTools.Initialize(host.Handle, desktop.Handle);
+            using var probe = new InitialShowProbe(host.Handle, desktop.Handle);
+            var active = GetActiveWindow();
+
+            host.ShowAtDesktop();
+
+            Assert.True(probe.SawUnsettledOrder);
+            Assert.False(probe.NestedPlacement);
+            Assert.True(DesktopAcrylicWindowTools.IsReadyAtDesktop(host.Handle, desktop.Handle));
+            Assert.True(IsAbove(ordinary.Handle, host.Handle));
+            Assert.Equal(active, GetActiveWindow());
+        });
+    }
+
+    private sealed class InitialShowProbe : NativeWindow, IDisposable
+    {
+        private readonly IntPtr _desktop;
+        private bool _insideShow;
+        internal bool SawUnsettledOrder { get; private set; }
+        internal bool NestedPlacement { get; private set; }
+
+        internal InitialShowProbe(IntPtr host, IntPtr desktop)
+        {
+            _desktop = desktop;
+            AssignHandle(host);
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            const int changing = 0x0046, changed = 0x0047;
+            const uint showWindow = 0x0040, noZOrder = 0x0004;
+            if (message.Msg == changing)
+            {
+                if (_insideShow) NestedPlacement = true;
+                base.WndProc(ref message);
+                var position = Marshal.PtrToStructure<WindowPosition>(message.LParam);
+                if (!SawUnsettledOrder && (position.Flags & showWindow) != 0)
+                {
+                    // Simulate a shell reorder overriding the requested insertion point.
+                    position.InsertAfter = _desktop;
+                    position.Flags &= ~noZOrder;
+                    Marshal.StructureToPtr(position, message.LParam, false);
+                }
+                return;
+            }
+            if (message.Msg == changed && !SawUnsettledOrder && IsWindowVisible(Handle) &&
+                !DesktopAcrylicWindowTools.IsReadyAtDesktop(Handle, _desktop))
+            {
+                SawUnsettledOrder = _insideShow = true;
+                try { base.WndProc(ref message); }
+                finally { _insideShow = false; }
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
+        public void Dispose() => ReleaseHandle();
+    }
+
+    [Fact]
+    public void AccessDeniedAtVisibleAnchorRetriesInsideTheDesktopGap()
+    {
+        RunInSta(() =>
+        {
+            using var desktop = TestWindow();
+            using var utility = new ZeroSizeUtilityWindow();
+            using var ordinary = TestWindow();
+            using var host = TestWindow();
+            desktop.Show(); ordinary.Show(); host.Show();
+            foreach (var window in new[] { desktop, ordinary, host })
+                SetWindowLongPtr(window.Handle, -8, IntPtr.Zero);
+            const uint flags = SwpNoActivate | SwpNoMove | SwpNoSize;
+            Assert.True(SetWindowPos(ordinary.Handle, host.Handle, 0, 0, 0, 0, flags));
+            Assert.True(SetWindowPos(utility.Handle, ordinary.Handle, 0, 0, 0, 0, flags));
+            Assert.True(SetWindowPos(desktop.Handle, utility.Handle, 0, 0, 0, 0, flags));
+            var active = GetActiveWindow();
+            var denied = false;
+            bool Position(IntPtr window, IntPtr after, uint options)
+            {
+                if (after != ordinary.Handle) return SetWindowPos(window, after, 0, 0, 0, 0, options);
+                denied = true;
+                Marshal.SetLastPInvokeError(5);
+                return false;
+            }
+            Assert.False(DesktopAcrylicWindowTools.IsReadyAtDesktop(host.Handle, desktop.Handle));
+            Assert.True(DesktopAcrylicWindowTools.PlaceAtDesktop(host.Handle, desktop.Handle, Position));
+            Assert.True(denied);
+            Assert.True(DesktopAcrylicWindowTools.IsReadyAtDesktop(host.Handle, desktop.Handle));
+            Assert.True(IsAbove(ordinary.Handle, host.Handle));
+            Assert.Equal(active, GetActiveWindow());
+            Assert.Equal(IntPtr.Zero, GetWindowLongPtr(host.Handle, GwlExStyle) & WsExTopmost);
+        });
+    }
+
+    [Fact]
     public void ZeroSizeVisibleUtilityDoesNotObstructDesktopPlacement()
     {
         RunInSta(() =>
@@ -562,6 +699,28 @@ public sealed class AcrylicHostWindowTests
         });
     }
 
+    [Fact]
+    public void LocalPopupCloseIgnoresUnchangedForegroundButDetectsASwitch()
+    {
+        var popup = new IntPtr(10);
+        var original = new IntPtr(11);
+        var other = new IntPtr(12);
+        var focus = new DesktopAcrylicWindowTools.PopupFocusReturn(popup, original);
+        Assert.False(focus.HasSwitchedApplication(original));
+        Assert.False(focus.HasSwitchedApplication(original));
+        Assert.True(focus.HasSwitchedApplication(other));
+    }
+
+    [Fact]
+    public void LatePopupActivationMakesReturningToTheOriginalAppASwitch()
+    {
+        var popup = new IntPtr(10);
+        var original = new IntPtr(11);
+        var focus = new DesktopAcrylicWindowTools.PopupFocusReturn(popup, original);
+        Assert.False(focus.HasSwitchedApplication(popup));
+        Assert.True(focus.HasSwitchedApplication(original));
+    }
+
     [Theory]
     [InlineData("wifi", false)]
     [InlineData("wifi", true)]
@@ -666,6 +825,7 @@ public sealed class AcrylicHostWindowTests
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

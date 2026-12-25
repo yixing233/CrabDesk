@@ -134,5 +134,9 @@ describe("Tauri settings", () => {
     expect(invoke).toHaveBeenLastCalledWith("settings_set_icon_skin", {
       patch: { showShortcutArrow: false }, expectedRevision: 15,
     });
+    await api.setIconSkin({ appSizePercent: 92, appCornerPercent: 24 }, 16);
+    expect(invoke).toHaveBeenLastCalledWith("settings_set_icon_skin", {
+      patch: { appSizePercent: 92, appCornerPercent: 24 }, expectedRevision: 16,
+    });
   });
 });

@@ -72,6 +72,46 @@ public sealed class BootstrapperTests
         Assert.Equal(expected, result);
     }
 
+    [Theory]
+    [InlineData(@"D:\My Apps\Desktop\", @"D:\My Apps\Desktop")]
+    [InlineData(@"E:\New", @"E:\New\CrabDesk")]
+    public void UpgradePreservesCustomInstallationDirectory(string selected, string expected)
+    {
+        Assert.Equal(expected, SetupPolicy.ResolveInstallFolder(selected, @"D:\My Apps\Desktop\"));
+    }
+
+    [Theory]
+    [InlineData("1.4.0", "CrabDesk.exe", true)]
+    [InlineData("1.2.0", "CrabDesk.WinUI.exe", false)]
+    [InlineData("1.3.1", "CrabDesk.exe", false)]
+    [InlineData("1.4.0", "CrabDesk.WinUI.exe", false)]
+    public void UpgradeRequiresCurrentUserUninstallEntry(string version, string icon, bool valid)
+    {
+        var directory = Directory.CreateTempSubdirectory("CrabDesk Install ");
+        var path = @"Software\CrabDesk\Tests\Upgrade-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path);
+            key.SetValue("InstallLocation", directory.FullName + "\\");
+            key.SetValue("DisplayVersion", version);
+            key.SetValue("DisplayIcon", Path.Combine(directory.FullName, icon));
+            var host = Path.Combine(directory.FullName, "CrabDesk.exe");
+            File.WriteAllText(host, "host");
+            Assert.Throws<IOException>(() => DependencyDetector.VerifyInstallation(directory.FullName, "1.4.0", path));
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "settings"));
+            File.WriteAllText(Path.Combine(directory.FullName, "settings", "CrabDesk.Settings.exe"), "settings");
+            if (valid)
+                Assert.Equal(host, DependencyDetector.VerifyInstallation(directory.FullName, "1.4.0", path));
+            else
+                Assert.Throws<IOException>(() => DependencyDetector.VerifyInstallation(directory.FullName, "1.4.0", path));
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(path, false);
+            directory.Delete(true);
+        }
+    }
+
     [Fact]
     public void TablerInstallerIcons_AllIconsHaveValidGlyphs()
     {

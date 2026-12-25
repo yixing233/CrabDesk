@@ -46,6 +46,7 @@ internal sealed partial class DesktopBoxForm
     {
         if (_acrylicFrameBitmap is null || _acrylicFrameBitmap.Size != ClientSize)
         {
+            ReleaseAcrylicAnimationCache();
             _acrylicFrameBitmap?.Dispose();
             _acrylicFrameBitmap = DesktopLayerBitmapFactory.Create(ClientSize.Width, ClientSize.Height);
         }
@@ -102,6 +103,7 @@ internal sealed partial class DesktopBoxForm
     internal void SetAcrylicBackground(bool enabled)
     {
         if (_usesAcrylicBackground == enabled) return;
+        ReleaseAcrylicAnimationCache();
         _usesAcrylicBackground = enabled;
         ReleaseMovingBoxVisualCache();
         foreach (var id in _heightAnimationVisualCaches.Keys.ToArray()) ReleaseHeightAnimationVisualCache(id);
@@ -131,7 +133,7 @@ internal sealed partial class DesktopBoxForm
         {
             if (geometry.Box.Id == transform?.Id || IsIncomingBoxTransform(geometry.Box.Id)) continue;
             yield return CreateAcrylicRegion(geometry.Box.Id, geometry.Bounds, _monitor,
-                (float)_runtime.State.Settings.Appearance.CornerRadius);
+                BoxRadius(geometry.Box, geometry.Bounds.Height));
         }
         if (GetTransformAcrylicRegion() is { } ownTransform) yield return ownTransform;
         // Foreground and backdrop must use the same capture owner's view. The
@@ -160,7 +162,7 @@ internal sealed partial class DesktopBoxForm
             ? GetTransformGeometry(geometry).Bounds
             : CreateBoxGeometry(transform, (float)GetVisualBoxHeight(transform), IsEffectivelyCollapsed(transform)).Bounds;
         return CreateAcrylicRegion(transform.Id, bounds, monitor,
-            (float)_runtime.State.Settings.Appearance.CornerRadius);
+            BoxRadius(transform, bounds.Height));
     }
 
     internal static AcrylicBoxRegion CreateAcrylicRegion(Guid id, RectangleF bounds, MonitorLayout monitor, float radius)
@@ -196,13 +198,33 @@ internal sealed partial class DesktopBoxForm
             }
             behind.Add(bounds);
         }
-        foreach (var box in _boxes.Where(box => box.Bounds.IntersectsWith(clipBounds) && !IsIncomingBoxTransform(box.Box.Id)))
+        var first = bitmap == _acrylicFrameBitmap ? FirstAnimatingLayer() : -1;
+        if (first >= 0)
         {
+            PaintAcrylicBoxes(bitmap, clipBounds, behind, 0, first);
+            CaptureAcrylicBackground(bitmap, behind, first);
+        }
+        PaintAcrylicBoxes(bitmap, clipBounds, behind, Math.Max(0, first), _boxes.Count);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.ScaleTransform((float)_scale, (float)_scale);
+            DrawIncomingBoxTransforms(graphics, clipBounds);
+            DrawBoxAlignmentGuides(graphics, _monitor.Id);
+            DrawCalendarToolTip(graphics);
+        }
+    }
+
+    private void PaintAcrylicBoxes(Bitmap bitmap, RectangleF clipBounds, List<RectangleF> behind, int start, int end)
+    {
+        for (var index = start; index < end; index++)
+        {
+            var box = _boxes[index];
+            if (!box.Bounds.IntersectsWith(clipBounds) || IsIncomingBoxTransform(box.Box.Id)) continue;
             // No Graphics is open while the previous pixels are sampled.
             // Follow the same back-to-front geometry order as painting/input.
             if (BoxesUseAcrylic)
                 AcrylicOverlapBlur.Apply(bitmap, box.Bounds,
-                    (float)_runtime.State.Settings.Appearance.CornerRadius, _scale, behind,
+                    BoxRadius(box.Box, box.Bounds.Height), _scale, behind,
                     _runtime.State.Settings.Appearance.AcrylicBlurStrength);
             using (var graphics = Graphics.FromImage(bitmap))
             {
@@ -215,13 +237,6 @@ internal sealed partial class DesktopBoxForm
                 DrawBox(graphics, box, clipBounds);
             }
             behind.Add(box.Bounds);
-        }
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            graphics.ScaleTransform((float)_scale, (float)_scale);
-            DrawIncomingBoxTransforms(graphics, clipBounds);
-            DrawBoxAlignmentGuides(graphics, _monitor.Id);
-            DrawCalendarToolTip(graphics);
         }
     }
 }

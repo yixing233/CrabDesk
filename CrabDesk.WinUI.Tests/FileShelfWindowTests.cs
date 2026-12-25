@@ -76,6 +76,7 @@ public sealed class FileShelfWindowTests
         Assert.False(window.ShowInTaskbar);
         Assert.Equal(Visibility.Visible, window.View.Empty.Visibility);
         Assert.NotNull(window.View.Resources["ShelfIcon"]);
+        Assert.Equal(Visibility.Collapsed, window.View.TabIndicator.Visibility);
         Assert.Same(window.View.Add, FocusManager.GetFocusedElement(window.View));
         FocusManager.SetFocusedElement(window.View, window.View.Copy);
         Press(window.View, Key.Escape);
@@ -185,11 +186,13 @@ public sealed class FileShelfWindowTests
         Assert.Equal(window.Handle, request?.OwnerHandle);
         Assert.Contains("1 份副本", request!.Message);
         Assert.Equal(2, f.Widget.FileShelfItems.Count);
+        Assert.Equal(Visibility.Visible, window.View.TabIndicator.Visibility);
         Assert.True(File.Exists(copy));
         confirmed = true;
         Press(window.View.Files, Key.Delete);
         WaitUntil(() => !f.Widget.FileShelfBusy && window.View.Files.Items.Count == 0);
         Assert.False(File.Exists(copy));
+        Assert.Equal(Visibility.Collapsed, window.View.TabIndicator.Visibility);
         Assert.Equal("original", File.ReadAllText(file));
         Assert.Equal(Visibility.Visible, window.View.Empty.Visibility);
     });

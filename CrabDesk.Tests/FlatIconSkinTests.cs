@@ -187,6 +187,8 @@ public class FlatIconSkinTests
         Assert.NotEqual(baseline, (Flat with { BadgeColor = Color.Black }).CacheStamp());
         Assert.NotEqual(baseline, (Flat with { ShowShortcutArrow = false }).CacheStamp());
         Assert.NotEqual(baseline, (Flat with { Style = IconSkinStyle.Gradient }).CacheStamp());
+        Assert.NotEqual(baseline, (Flat with { AppSizePercent = 80 }).CacheStamp());
+        Assert.NotEqual(baseline, (Flat with { AppCornerPercent = 12 }).CacheStamp());
         Assert.NotEqual(IconSkinOptions.Disabled.CacheStamp(),
             (IconSkinOptions.Disabled with { ShowShortcutArrow = false }).CacheStamp());
         Assert.NotEqual(baseline, IconSkinOptions.Disabled.CacheStamp());
@@ -248,6 +250,19 @@ public class FlatIconSkinTests
         Assert.Equal(ReadPixels(first), ReadPixels(second));
     }
 
+    [Theory]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void ShrinkingThePlatePreservesTheShortcutArrow(int size)
+    {
+        using var source = BareLogo(256, Color.CornflowerBlue);
+        var options = Flat with { AppSizePercent = 72, ShowShortcutArrow = true };
+        using var shown = FlatIconSkin.Render(source, size, IconSkinKind.Shortcut, options);
+        using var hidden = FlatIconSkin.Render(source, size, IconSkinKind.Shortcut,
+            options with { ShowShortcutArrow = false });
+        Assert.NotEqual(ReadPixels(shown), ReadPixels(hidden));
+    }
+
     [Fact]
     public void ShortcutUsesTheApplicationPlate()
     {
@@ -255,6 +270,56 @@ public class FlatIconSkinTests
         using var tile = FlatIconSkin.Render(source, 96, IconSkinKind.Shortcut, Flat);
 
         Assert.Equal(Flat.AppPlate.ToArgb(), tile.GetPixel(48, 12).ToArgb());
+    }
+
+    [Fact]
+    public void ASoftShellShadowDoesNotCreateASecondPlate()
+    {
+        using var source = SolidSquare(64, Color.FromArgb(20, Color.Black));
+        using (var graphics = Graphics.FromImage(source))
+            graphics.FillRectangle(Brushes.RoyalBlue, 8, 8, 48, 48);
+        using var icon = FlatIconSkin.Render(source, 56, IconSkinKind.App, Flat);
+        Assert.Equal(Color.RoyalBlue.ToArgb(), icon.GetPixel(28, 5).ToArgb());
+        Assert.Equal(Color.RoyalBlue.ToArgb(), icon.GetPixel(50, 28).ToArgb());
+    }
+
+    [Theory]
+    [InlineData(16, 72, 0)]
+    [InlineData(32, 100, 0)]
+    [InlineData(48, 72, 32)]
+    [InlineData(56, 96, 27)]
+    [InlineData(97, 84, 16)]
+    [InlineData(256, 100, 32)]
+    public void AppGeometryKeepsTheCanvasAndCentresThePlate(int size, int percent, int corner)
+    {
+        using var source = SolidSquare(128, Color.RoyalBlue);
+        var skin = Flat with { AppSizePercent = percent, AppCornerPercent = corner };
+        using var tile = FlatIconSkin.Render(source, size, IconSkinKind.App, skin);
+        Assert.Equal(new Size(size, size), tile.Size);
+        var inset = Math.Min((size - 16) / 2, (int)Math.Round(size * (100 - percent) / 200d));
+        for (var i = 0; i < size; i++)
+        {
+            var expected = i >= inset && i < size - inset ? 255 : 0;
+            Assert.Equal(expected, tile.GetPixel(i, size / 2).A);
+            Assert.Equal(expected, tile.GetPixel(size / 2, i).A);
+        }
+        var far = size - inset - 1;
+        foreach (var x in new[] { inset, far })
+        foreach (var y in new[] { inset, far })
+            Assert.Equal(corner == 0 ? 255 : 0, tile.GetPixel(x, y).A);
+        if (corner != 0)
+            Assert.Contains(Enumerable.Range(inset, size / 2 - inset), x => tile.GetPixel(x, inset).A is > 0 and < 255);
+    }
+
+    [Theory]
+    [InlineData(IconSkinKind.Folder)]
+    [InlineData(IconSkinKind.File)]
+    public void AppGeometryDoesNotResizeOtherKinds(IconSkinKind kind)
+    {
+        using var logo = BareLogo(128, Color.DarkBlue);
+        using var before = FlatIconSkin.Render(logo, 56, kind, Flat);
+        using var after = FlatIconSkin.Render(logo, 56, kind, Flat with { AppSizePercent = 72, AppCornerPercent = 0 });
+        Assert.Equal(ReadPixels(before), ReadPixels(after));
     }
 
     [Fact]

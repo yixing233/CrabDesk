@@ -32,6 +32,7 @@ internal sealed class InstallerState
     public InstallerPage Page { get; set; } = InstallerPage.Welcome;
     public string Version { get; set; } = "20260901.01";
     public bool IsUpgrade { get; set; } = false;
+    public string? PreviousInstallPath { get; }
     public string? ExistingVersion { get; set; }
     public string InstallPath { get; set; }
     public bool CreateDesktopShortcut { get; set; } = true;
@@ -66,6 +67,7 @@ internal sealed class InstallerState
         if (DependencyDetector.TryGetExistingInstallation(out var existingPath, out var existingVer))
         {
             IsUpgrade = true;
+            PreviousInstallPath = existingPath;
             ExistingVersion = existingVer;
             InstallPath = existingPath!;
         }

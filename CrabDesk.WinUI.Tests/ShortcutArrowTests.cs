@@ -53,8 +53,9 @@ public sealed class ShortcutArrowTests
                     Assert.NotNull(hidden);
                     Assert.NotNull(shown);
                     Assert.Equal(new Size(size, size), hidden.Size);
+                    var artwork = enabled && size <= 64 ? provider.GetIcon(path, size * 2, false) ?? clean : clean;
                     using var expected = enabled
-                        ? FlatIconSkin.Render(clean, size, IconSkinKind.App, hiddenOptions)
+                        ? FlatIconSkin.Render(artwork, size, IconSkinKind.App, hiddenOptions)
                         : (Bitmap)clean.Clone();
                     Assert.Equal(Pixels(expected), Pixels(hidden));
                     if (size >= 24) Assert.NotEqual(Pixels(hidden), Pixels(shown));

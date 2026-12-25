@@ -7,6 +7,7 @@ public sealed class MonitorTopologyService : IMonitorTopologyService
     public IReadOnlyList<MonitorLayout> GetMonitors()
     {
         var monitors = new List<MonitorLayout>();
+        var paths = ActiveDisplayPaths.Read();
         NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr hdc, ref NativeMethods.Rect monitorRect, IntPtr data) =>
         {
             var info = new NativeMethods.MonitorInfoEx
@@ -23,11 +24,13 @@ public sealed class MonitorTopologyService : IMonitorTopologyService
             var scale = dpi / 96d;
             var pixelBounds = ToRect(info.Monitor);
             var pixelWorkArea = ToRect(info.WorkArea);
+            paths.TryGetValue(info.DeviceName, out var target);
             monitors.Add(new MonitorLayout
             {
                 Id = info.DeviceName,
                 DeviceName = info.DeviceName,
-                ModelName = MonitorModelName.Read(info.DeviceName),
+                ModelName = MonitorModelName.Read(target),
+                IsInternalDisplay = target?.IsInternal,
                 PixelBounds = pixelBounds,
                 PixelWorkArea = pixelWorkArea,
                 Bounds = MonitorCoordinateConverter.PixelsToDips(pixelBounds, scale),

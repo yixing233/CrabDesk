@@ -157,7 +157,9 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             return;
         }
 
-        var titleBounds = CalculateTitleTextBounds(geometry.Header, centered: true);
+        var titleBounds = CompactHeader(geometry)
+            ? CompactTitleBounds(geometry.Header, ShowCollapsedDetails)
+            : CalculateTitleTextBounds(geometry.Header, centered: true);
         var left = ToPixel(titleBounds.X);
         var availableWidth = Math.Max(ToPixel(20), ToPixel(titleBounds.Width));
         var minimumWidth = Math.Min(ToPixel(20), availableWidth);
@@ -363,20 +365,27 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     {
         CancelTabTransition(box.Id);
         var targetHeight = GetSettledBoxHeight(box);
-        if (!_runtime.State.Settings.Appearance.AnimationEnabled || Math.Abs(targetHeight - fromHeight) < 0.5)
+        if (!_runtime.State.Settings.Appearance.AnimationEnabled || !Wpf.SystemParameters.ClientAreaAnimation ||
+            Math.Abs(targetHeight - fromHeight) < 0.5)
         {
             _heightAnimations.Remove(box.Id);
             ReleaseHeightAnimationVisualCache(box.Id);
             return;
         }
+        // A settled box may have scrolled or changed tabs since opening.
+        // Reversals can reuse the frame that is still on screen.
+        if (targetHeight < fromHeight && !_heightAnimations.ContainsKey(box.Id))
+            ReleaseHeightAnimationVisualCache(box.Id);
         EnsureHeightAnimationVisualCache(box);
+        var current = _heightAnimations.GetValueOrDefault(box.Id);
         _heightAnimations[box.Id] = new BoxHeightAnimation(
             fromHeight,
             targetHeight,
             Stopwatch.GetTimestamp(),
             CalculateBoxHeightAnimationDuration(
                 Math.Abs(targetHeight - fromHeight),
-                Math.Abs(box.Bounds.Height - box.Appearance.TitleBarHeight)));
+                Math.Abs(box.Bounds.Height - box.Appearance.TitleBarHeight), targetHeight > fromHeight))
+            .ContinueFrom(box, current);
         _dynamicVisualVersion++;
         _animationFrameClock.RequestFrames();
     }
@@ -406,9 +415,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         }
         var progress = Stopwatch.GetElapsedTime(animation.StartedTimestamp).TotalMilliseconds /
             animation.Duration.TotalMilliseconds;
-        return progress >= 1
-            ? animation.ToHeight
-            : AnimationMath.Interpolate(animation.FromHeight, animation.ToHeight, progress);
+        var eased = animation.ToHeight > animation.FromHeight ? DesktopMotion.ExpandBox(progress) : DesktopMotion.Close(progress);
+        return animation.FromHeight + (animation.ToHeight - animation.FromHeight) * eased;
     }
 
     private double GetInteractionBoxHeight(DesktopBox box) =>
@@ -448,7 +456,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             _heightAnimations.Remove(id);
             var box = DesktopBoxes.FirstOrDefault(candidate => candidate.Id == id);
-            if (box is null ||
+            if (box is null || !_isCompositedByIconSurface ||
                 !ShouldRetainHeightAnimationVisualCache(IsEffectivelyCollapsed(box)))
             {
                 ReleaseHeightAnimationVisualCache(id);
@@ -501,7 +509,10 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         if (!_isCompositedByIconSurface)
         {
             UpdateWindowRegion();
-            RequestLayerRender();
+            if (animatedBoxIds.Count > 0 && completedBoxIds.Count == 0 && !hadScrollAnimation && tabDirtyBounds is null)
+                PresentLayerCore(heightFrame: true);
+            else
+                RequestLayerRender();
         }
         else if (completedBoxIds.Count > 0)
         {

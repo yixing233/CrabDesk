@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Button, ConfigProvider, Spin, theme as antdTheme } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
   IconApps,
   IconArchive,
   IconBox,
+  IconDeviceDesktop,
+  IconFiles,
   IconInfoCircle,
   IconKeyboard,
   IconPalette,
@@ -13,6 +15,9 @@ import {
   type IconProps,
 } from "@tabler/icons-react";
 import type { ComponentType } from "react";
+import { navigationGroups, routeFromHash, settingsRoutes, isWorkspaceRoute, type NavigationId } from "./navigation";
+import { FileShelfPage } from "../pages/FileShelfPage";
+import { DesktopIconsPage } from "../pages/DesktopIconsPage";
 import { AppearancePage } from "../pages/AppearancePage";
 import { AboutPage } from "../pages/AboutPage";
 import { BackupPage } from "../pages/BackupPage";
@@ -29,53 +34,63 @@ import type { WorkspacePageProps } from "../state/useWorkspacePage";
 import type { OperationMonitor } from "../ipc/operations";
 import type { ThemeMode } from "../ipc/types";
 
-interface RouteDefinition {
-  id: string;
-  label: string;
+const pages: Record<NavigationId, {
   icon: ComponentType<IconProps>;
-  migrated: boolean;
+  component: ComponentType<WorkspacePageProps>;
+}> = {
+  general: { icon: IconSettings, component: GeneralPage },
+  hotkeys: { icon: IconKeyboard, component: HotkeysPage },
+  "desktop-icons": { icon: IconDeviceDesktop, component: DesktopIconsPage },
+  appearance: { icon: IconPalette, component: AppearancePage },
+  widgets: { icon: IconApps, component: WidgetsPage },
+  boxes: { icon: IconBox, component: BoxesPage },
+  organization: { icon: IconWand, component: OrganizationPage },
+  "file-shelf": { icon: IconFiles, component: FileShelfPage },
+  backup: { icon: IconArchive, component: BackupPage },
+  about: { icon: IconInfoCircle, component: AboutPage },
+};
+
+function useRailSelection(activeId: string, motion: boolean) {
+  const item = useRef<HTMLButtonElement>(null);
+  const highlight = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const target = item.current;
+    const marker = highlight.current;
+    if (!target || !marker) return;
+
+    // Both elements share the scrolling view as their offset parent.
+    // Only route changes slide. Layout changes snap to the resized row.
+    const align = (animate: boolean) => {
+      const transform = `translateY(${target.offsetTop}px)`;
+      const height = `${target.offsetHeight}px`;
+      if (marker.style.transform === transform && marker.style.height === height) return;
+      marker.dataset.slide = String(animate && !!marker.style.transform);
+      marker.style.height = height;
+      marker.style.transform = transform;
+    };
+    align(motion);
+    const observer = new ResizeObserver(() => align(false));
+    observer.observe(target);
+    if (marker.parentElement) observer.observe(marker.parentElement);
+    return () => observer.disconnect();
+  }, [activeId, motion]);
+
+  return { item, highlight };
 }
-
-const ROUTES: RouteDefinition[] = [
-  { id: "general", label: "常规", icon: IconSettings, migrated: true },
-  { id: "appearance", label: "外观", icon: IconPalette, migrated: true },
-  { id: "widgets", label: "小组件", icon: IconApps, migrated: true },
-  { id: "boxes", label: "桌面盒子", icon: IconBox, migrated: true },
-  { id: "hotkeys", label: "快捷键", icon: IconKeyboard, migrated: true },
-  { id: "organization", label: "整理规则", icon: IconWand, migrated: true },
-  { id: "backup", label: "备份与恢复", icon: IconArchive, migrated: true },
-  { id: "about", label: "关于", icon: IconInfoCircle, migrated: true },
-];
-
-const ROUTE_COMPONENTS: Record<string, (props: WorkspacePageProps) => JSX.Element | null> = {
-  general: GeneralPage,
-  appearance: AppearancePage,
-  widgets: WidgetsPage,
-  boxes: BoxesPage,
-  hotkeys: HotkeysPage,
-  organization: OrganizationPage,
-  backup: BackupPage,
-  about: AboutPage,
-};
-
-/** Pages reachable by hash but not listed in the navigation rail. */
-const SECONDARY_ROUTES = new Set(["ai"]);
-
-/** Hashes kept working for links saved before pages were merged. */
-const LEGACY_HASH_ALIASES: Record<string, string> = {
-  diagnostics: "about",
-};
 
 export function App() {
   const { api, snapshot, loading, error, dismissError, routes, navigation, openLegacy } = useSettings();
-  const [requestedRoute, setRoute] = useState(() => readRouteFromHash() ?? "general");
+  const [requestedRoute, setRoute] = useState(() => routeFromHash(window.location.hash));
   const route = routes && !routes.includes(requestedRoute) ? "general" : requestedRoute;
   const presented = useRef<number>();
   const [workspaceReady, setWorkspaceReady] = useState<number>();
-  const workspaceTarget = (route === "widgets" || route === "boxes") && navigation?.page === route &&
+  const workspaceTarget = isWorkspaceRoute(route) && navigation?.page === route &&
     navigation.requestId !== workspaceReady ? navigation : undefined;
   const themeMode: ThemeMode = snapshot?.general.themeMode ?? "system";
   const isDark = useResolvedDark(themeMode);
+  const activeId = route === "ai" ? "organization" : route;
+  const rail = useRailSelection(activeId, !loading && !!snapshot?.general.animationEnabled);
 
   useEffect(() => {
     document.documentElement.dataset.theme = isDark ? "dark" : "light";
@@ -99,12 +114,7 @@ export function App() {
   }, [api, navigation, route, loading, workspaceTarget]);
 
   useEffect(() => {
-    const handle = () => {
-      const requested = readRouteFromHash();
-      if (requested) {
-        setRoute(requested);
-      }
-    };
+    const handle = () => setRoute(routeFromHash(window.location.hash));
 
     window.addEventListener("hashchange", handle);
     return () => window.removeEventListener("hashchange", handle);
@@ -114,12 +124,12 @@ export function App() {
     if (loading || !routes || routes.includes(requestedRoute)) return;
     window.history.replaceState(null, "", "#general");
     setRoute("general");
-    if (ROUTES.some((item) => item.id === requestedRoute) || SECONDARY_ROUTES.has(requestedRoute)) {
+    if (settingsRoutes.includes(requestedRoute)) {
       void openLegacy(requestedRoute);
     }
   }, [loading, routes, requestedRoute, openLegacy]);
 
-  const Page = useMemo(() => ROUTE_COMPONENTS[route] ?? GeneralPage, [route]);
+  const Page = pages[route as NavigationId]?.component ?? GeneralPage;
 
   return (
     <ConfigProvider
@@ -137,6 +147,7 @@ export function App() {
       <div className="app">
         <nav className="rail" aria-label="设置导航">
           <OverlayScrollArea className="rail-scroll" viewClassName="rail-view">
+            <div ref={rail.highlight} className="rail-selection" aria-hidden="true" />
             <div className="rail-brand">
               <img
                 className="rail-brand-mark"
@@ -151,42 +162,46 @@ export function App() {
                 <div className="rail-brand-subtitle">设置</div>
               </div>
             </div>
-            <ul className="rail-nav">
-              {ROUTES.map((item) => {
-                const Icon = item.icon;
-                const legacy = routes !== null && !routes.includes(item.id);
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className={
-                        item.id === route && item.migrated ? "rail-item is-active" : "rail-item"
-                      }
-                      disabled={loading || !item.migrated}
-                      title={legacy ? "在原设置窗口中打开" : undefined}
-                      aria-current={item.id === route && item.migrated ? "page" : undefined}
-                      onClick={() => {
-                        if (legacy) {
-                          void openLegacy(item.id);
-                          return;
-                        }
-
-                        setRoute(item.id);
-                        window.location.hash = item.id;
-                      }}
-                    >
-                      <Icon size={17} stroke={1.6} aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            {navigationGroups.map(group => (
+              <div key={group.title} className="rail-group">
+                <h2 className="rail-heading">{group.title}</h2>
+                <ul className="rail-nav" aria-label={group.title}>
+                  {group.items.map(({ id, label }) => {
+                    const Icon = pages[id].icon;
+                    const active = activeId === id;
+                    const legacy = routes !== null && !routes.includes(id);
+                    return (
+                      <li key={id}>
+                        <button
+                          ref={active ? rail.item : undefined}
+                          type="button"
+                          className={active ? "rail-item is-active" : "rail-item"}
+                          disabled={loading}
+                          title={legacy ? "在原设置窗口中打开" : undefined}
+                          aria-current={active ? "page" : undefined}
+                          onClick={() => {
+                            if (legacy) {
+                              void openLegacy(id);
+                              return;
+                            }
+                            setRoute(id);
+                            window.location.hash = id;
+                          }}
+                        >
+                          <Icon size={17} stroke={1.6} aria-hidden="true" />
+                          <span>{label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </OverlayScrollArea>
         </nav>
         <main className="content-shell">
           {api.operations && <OperationBanner operations={api.operations} />}
-          <OverlayScrollArea className="content" viewClassName="content-view" ariaLabel="设置内容">
+          <OverlayScrollArea key={route} className="content" viewClassName="content-view" ariaLabel="设置内容">
             {error ? (
               <Alert
                 className="content-alert"
@@ -236,15 +251,6 @@ function OperationBanner({ operations }: { operations: OperationMonitor }) {
       )}
     />
   );
-}
-
-function readRouteFromHash(): string | null {
-  const value = window.location.hash.replace(/^#\/?/, "").trim();
-  if (value.length === 0) {
-    return null;
-  }
-
-  return LEGACY_HASH_ALIASES[value] ?? value;
 }
 
 function useResolvedDark(mode: ThemeMode): boolean {

@@ -1,5 +1,4 @@
 using System.Collections.Specialized;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using CrabDesk.Core;
@@ -198,9 +197,7 @@ internal abstract partial class WidgetSurfaceController
             if (IsDisposed || _resourcesDisposed || !_runtime.State.Widgets.Contains(widget)) return;
             item.IsAvailable = available;
             if (!available) { widget.FileShelfStatus = "文件不存在或无法访问"; _runtime.WidgetChanged(widget); return; }
-            await Task.Run(() => Process.Start(folder
-                ? new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }
-                : new ProcessStartInfo(path) { UseShellExecute = true }));
+            await Task.Run(() => FileOperationService.OpenFile(path, selectInFolder: folder));
         }
         catch (Exception exception)
         {

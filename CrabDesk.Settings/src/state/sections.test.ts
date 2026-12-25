@@ -33,7 +33,7 @@ function createSnapshot(revision = 3): SettingsSnapshot {
         showBoxScrollBar: true,
         hoverFeedback: true,
       },
-      titleBar: { height: 38, color: "#FFFFFF", fontFamily: "Microsoft YaHei UI", fontSize: 10, bold: true },
+      titleBar: { height: 38, color: "#FFFFFF", fontFamily: "Microsoft YaHei UI", fontSize: 10, bold: true, compactCollapsed: true, showCollapsedDetails: true },
       icons: {
         iconSize: 42,
         labelFontFamily: "Microsoft YaHei UI",
@@ -49,6 +49,8 @@ function createSnapshot(revision = 3): SettingsSnapshot {
       iconSkin: {
         enabled: false,
         style: "flat",
+        appSizePercent: 96,
+        appCornerPercent: 27,
         showShortcutArrow: true,
         appPlate: "#FFFFFF",
         folderPlate: "#DDE6F2",

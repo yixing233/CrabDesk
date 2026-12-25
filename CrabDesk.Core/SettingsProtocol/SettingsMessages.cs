@@ -67,6 +67,7 @@ public static class SettingsProtocolMethods
     public const string Backup = "settings.setBackup";
     public const string Updates = "settings.setUpdates";
     public const string ResetAppearance = "settings.resetAppearance";
+    public const string ResetAppearanceGroup = "settings.resetAppearanceGroup";
     public const string DesktopStatus = "desktop.getStatus";
     public const string Reconnect = "desktop.reconnect";
     public const string SetPaused = "desktop.setPaused";

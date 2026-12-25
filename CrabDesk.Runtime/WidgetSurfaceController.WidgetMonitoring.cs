@@ -25,24 +25,29 @@ internal abstract partial class WidgetSurfaceController
             var metric = rows[index]; var cell = MonitorRectangle(widget, WidgetMonitorPresentation.PerformanceCell(body, index));
             var asset = WidgetContentVisuals.PerformanceAsset(index);
             var tone = ContentTone(asset, text);
-            if (wide)
-                DrawContentWash(graphics, new(cell.X - 4, cell.Y - 2, cell.Width + 8, cell.Height - 2),
-                    tone, 22, 9);
-            DrawContentIcon(graphics, asset, new(cell.X, cell.Y, 20, 20));
-            WidgetText(graphics, metric.Label, new(cell.X + 26, cell.Y, cell.Width - 78, 20), muted, 12);
-            WidgetText(graphics, metric.Value, new(cell.Right - 52, cell.Y, 52, 20), text, 13.5f, bold: true, rightAligned: true);
-            // Temperature sits on the label row, right after the metric name.
-            // Keeping it there leaves the value column for the percentage alone
-            // and stops it floating between the number and the model name.
+            DrawContentIcon(graphics, asset, new(cell.X + 1, cell.Y + 1, 18, 18));
+            WidgetText(graphics, metric.Label, new(cell.X + 24, cell.Y, cell.Width - 76, 20), text, 13);
+            WidgetText(graphics, metric.Value, new(cell.Right - 52, cell.Y, 54, 20), text, 14, bold: true, rightAligned: true);
+            // Leave the percentage column clear even with a larger custom font.
             if (metric.TemperatureCelsius is { } celsius)
             {
-                var degrees = WidgetMonitorMetrics.Degrees(celsius);
-                var labelWidth = MeasureWidgetText(graphics, metric.Label, 12);
-                WidgetText(graphics, degrees, new(cell.X + 26 + labelWidth + 6, cell.Y, Math.Max(0, cell.Width - labelWidth - 84), 20),
-                    muted, 10.5f);
+                var degrees = wide ? WidgetMonitorMetrics.Degrees(celsius) : $"{celsius:0}°C";
+                var start = Math.Max(60, 32 + MeasureWidgetText(graphics, metric.Label, 13));
+                var room = cell.Width - start - 48;
+                using var font = WidgetTextRendering.CreateFont(graphics, 12);
+                using var format = new StringFormat(StringFormat.GenericTypographic)
+                    { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+                bool Fits(string value) => graphics.MeasureString(value, font, int.MaxValue, format).Width + 2 <= room;
+                var fits = Fits(degrees);
+                if (!fits) degrees = $"{celsius:0}°";
+                if (fits || Fits(degrees))
+                {
+                    _widgetLabels.Draw(graphics, degrees, font, muted, new RectangleF(cell.X + start, cell.Y, room, 20),
+                        format, minimumLineHeight: font.Size * 2);
+                }
             }
-            if (wide) WidgetText(graphics, metric.Detail, new(cell.X, cell.Y + 24, cell.Width, 20), muted, 10.5f);
-            var track = new RectangleF(cell.X, cell.Bottom - (wide ? 2 : 7), cell.Width, 3);
+            if (wide) WidgetText(graphics, metric.Detail, new(cell.X - 2, cell.Y + 23, cell.Width + 4, 20), muted, 11);
+            var track = new RectangleF(cell.X, cell.Bottom - (wide ? 6 : 7), cell.Width, 3);
             using var path = RoundedRectangle(track, 1.5f);
             using var background = new SolidBrush(Color.FromArgb(WidgetContentVisuals.SliderTrackOpacity, text));
             graphics.FillPath(background, path);
@@ -135,7 +140,10 @@ internal abstract partial class WidgetSurfaceController
         var icon = upload ? TablerRuntimeIcon.ArrowUpToLine : TablerRuntimeIcon.ArrowDownToLine;
         if (compact)
         {
-            TablerRuntimeIcons.Draw(graphics, icon, new(bounds.X, bounds.Y, 18, bounds.Height), ContentTone(asset, text), 18);
+            var tone = ContentTone(asset, text);
+            var badge = new RectangleF(bounds.X - 2, bounds.Y + (bounds.Height - 22) / 2, 22, 22);
+            DrawContentWash(graphics, badge, tone, 32, 8);
+            TablerRuntimeIcons.Draw(graphics, icon, badge, tone, 15);
             DrawSpeedValue(graphics, bytes, new(bounds.X + 22, bounds.Y, bounds.Width - 22, bounds.Height), text, 18, rightAligned: true);
             return;
         }
@@ -158,8 +166,8 @@ internal abstract partial class WidgetSurfaceController
     internal static void DrawSpeedValue(Graphics graphics, double? bytes, RectangleF bounds, Color text, float size, bool rightAligned = false)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
-        var slot = MeasureSpeedSlots(graphics, bounds, size, rightAligned);
-        using var font = slot.Font;
+        using var slot = MeasureSpeedSlots(graphics, bounds, size, rightAligned);
+        var font = slot.Font;
         // Typographic formatting for drawing as well as measuring: the default
         // StringFormat adds roughly a sixth of an em of padding on each side, so
         // a slot sized from a plain measurement trimmed the very glyphs it was
@@ -182,12 +190,22 @@ internal abstract partial class WidgetSurfaceController
         // The compact card pins the unit's right edge to its outer padding.
         // Changing units never moves the separately anchored number.
         format.Alignment = rightAligned ? StringAlignment.Far : StringAlignment.Near;
-        graphics.DrawString(unit, font, brush,
-            new RectangleF(numberRight + slot.Gap, bounds.Y, Math.Max(0, bounds.Width - slot.NumberWidth - slot.Gap), bounds.Height),
+        var unitFont = slot.UnitFont;
+        using var unitBrush = new SolidBrush(Color.FromArgb(204, text));
+        graphics.DrawString(unit, unitFont, unitBrush,
+            new RectangleF(numberRight + slot.Gap, bounds.Y + (font.Size - unitFont.Size) * .36f,
+                Math.Max(0, bounds.Width - slot.NumberWidth - slot.Gap), bounds.Height),
             format);
     }
 
-    internal readonly record struct SpeedSlots(Font Font, float NumberWidth, float Gap);
+    internal readonly record struct SpeedSlots(Font Font, Font UnitFont, float NumberWidth, float Gap) : IDisposable
+    {
+        public void Dispose()
+        {
+            Font.Dispose();
+            UnitFont.Dispose();
+        }
+    }
 
     /// <summary>
     /// Constant slot widths for a row, plus the font that keeps the widest
@@ -211,7 +229,8 @@ internal abstract partial class WidgetSurfaceController
             // Measured with the same typographic format used to draw, so these
             // widths are what actually reaches the row.
             var number = graphics.MeasureString(WidgetMonitorMetrics.WidestSpeedNumber, font, int.MaxValue, measure).Width;
-            var unit = graphics.MeasureString(WidgetMonitorMetrics.WidestSpeedUnit, font, int.MaxValue, measure).Width;
+            var unitFont = WidgetTextRendering.CreateFont(graphics, current * .72f, scale: false);
+            var unit = graphics.MeasureString(WidgetMonitorMetrics.WidestSpeedUnit, unitFont, int.MaxValue, measure).Width;
             // A visible gap: typographic formatting removes the padding that used
             // to separate "921.6" from "KB/s", so without this they read as one
             // token.
@@ -221,9 +240,10 @@ internal abstract partial class WidgetSurfaceController
                 // The compact card spends the remaining width before the unit,
                 // keeping its outer padding even and both text anchors stable.
                 var numberWidth = rightAligned ? Math.Max(0, availableWidth - unit - gap) : Math.Min(number, bounds.Width);
-                return new SpeedSlots(font, numberWidth, gap);
+                return new SpeedSlots(font, unitFont, numberWidth, gap);
             }
             font.Dispose();
+            unitFont.Dispose();
             current -= 0.5f;
         }
     }

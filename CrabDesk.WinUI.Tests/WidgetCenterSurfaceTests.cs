@@ -328,9 +328,10 @@ public sealed class WidgetCenterSurfaceTests
     public void PanelMotionSlidesFromRightWithoutChangingOpacity()
     {
         Assert.Equal(600, WidgetCenterForm.PanelMotionOffset(600, 0, 0));
-        Assert.Equal(75, WidgetCenterForm.PanelMotionOffset(600, 0, .5));
+        // At Bézier parameter t=.5, x = (3*.22 + 3*.36 + 1)/8 and y = .875.
+        Assert.Equal(75, WidgetCenterForm.PanelMotionOffset(600, 0, .3425));
         Assert.Equal(0, WidgetCenterForm.PanelMotionOffset(600, 0, 1));
-        Assert.Equal(525, WidgetCenterForm.PanelMotionOffset(0, 600, .5));
+        Assert.Equal(525, WidgetCenterForm.PanelMotionOffset(0, 600, .3425));
         Assert.Equal(600, WidgetCenterForm.PanelMotionOffset(0, 600, 2));
     }
 

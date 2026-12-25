@@ -18,7 +18,7 @@ public sealed class DesktopBoxHeaderTitleTests
     {
         var rendering = ReadRuntimeSource("DesktopBoxForm.Rendering.cs");
 
-        Assert.Contains("geometry.Box.Title,", rendering, StringComparison.Ordinal);
+        Assert.Contains("_boxText.Draw(graphics, box.Title,", rendering, StringComparison.Ordinal);
         Assert.DoesNotContain("displayedTitle", rendering, StringComparison.Ordinal);
         Assert.DoesNotContain(
             "geometry.Box.ManualTabs.FirstOrDefault(tab => tab.Id == activeTabId)?.Title",

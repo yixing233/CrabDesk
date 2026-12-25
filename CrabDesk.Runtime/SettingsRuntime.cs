@@ -49,6 +49,8 @@ public sealed class SettingsRuntime(
                 ApplySurface(surface);
                 break;
             case SettingsPatch.TitleBar title:
+                if (title.CompactCollapsed.HasValue || title.ShowCollapsedDetails.HasValue)
+                    runtime.SetCollapsedBoxStyle(title.CompactCollapsed, title.ShowCollapsedDetails);
                 if (title.Height is { } height) runtime.SetBoxTitleBarHeight(null, height);
                 if (title.Color is { } color) runtime.SetBoxTitleColor(null, color == "auto" ? "Auto" : color);
                 if (title.FontFamily is { } family) runtime.SetBoxTitleFontFamily(null, family);
@@ -78,6 +80,9 @@ public sealed class SettingsRuntime(
                 break;
             case SettingsPatch.ResetAppearance:
                 runtime.ResetAppearance();
+                break;
+            case SettingsPatch.ResetAppearanceGroup reset:
+                runtime.ResetAppearanceGroup(reset.Group);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(patch));
@@ -157,6 +162,8 @@ public sealed class SettingsRuntime(
     private void ApplySkin(SettingsPatch.IconSkin patch)
     {
         if (patch.Enabled is { } enabled) runtime.SetIconSkinEnabled(enabled);
+        if (patch.AppSizePercent is not null || patch.AppCornerPercent is not null)
+            runtime.SetAppIconGeometry(patch.AppSizePercent, patch.AppCornerPercent);
         if (SettingsProtocolJson.TryParseIconSkinStyle(patch.Style, out var style)) runtime.SetIconSkinStyle(style);
         if (patch.ShowShortcutArrow is { } arrow) runtime.SetShowShortcutArrow(arrow);
         if (patch.AppPlate is not null || patch.FolderPlate is not null)

@@ -275,6 +275,7 @@ public sealed class MonitorLayout
     public required string Id { get; init; }
     public required string DeviceName { get; init; }
     public string ModelName { get; init; } = string.Empty;
+    [JsonIgnore] public bool? IsInternalDisplay { get; init; }
     public required LayoutRect Bounds { get; init; }
     public required LayoutRect WorkArea { get; init; }
     public required LayoutRect PixelBounds { get; init; }
@@ -750,6 +751,8 @@ public sealed class DesktopBehaviorSettings
 
 public sealed class GlobalAppearanceSettings
 {
+    public bool CompactCollapsedBoxes { get; set; } = true;
+    public bool ShowCollapsedDetails { get; set; } = true;
     public bool UseAcrylicBoxes { get; set; }
     public double AcrylicBlurStrength { get; set; } = 50;
     public WidgetAcrylicSettings WidgetAcrylic { get; set; } = new();
@@ -782,6 +785,8 @@ public sealed class GlobalAppearanceSettings
     public double IconLabelFontSize { get; set; } = 9;
     public bool IconSkinEnabled { get; set; }
     public IconSkinStyle IconSkinStyle { get; set; }
+    public int AppIconSizePercent { get; set; } = AppIconGeometry.DefaultSize;
+    public int AppIconCornerPercent { get; set; } = AppIconGeometry.DefaultCorner;
     public bool ShowShortcutArrow { get; set; } = true;
     public string IconSkinAppPlate { get; set; } = "#FFFFFF";
     public string IconSkinFolderPlate { get; set; } = "#DDE6F2";
@@ -789,6 +794,12 @@ public sealed class GlobalAppearanceSettings
 }
 
 public enum IconSkinStyle { Flat, Gradient }
+
+public static class AppIconGeometry
+{
+    public const int MinSize = 72, DefaultSize = 96, MaxSize = 100;
+    public const int MinCorner = 0, DefaultCorner = 27, MaxCorner = 32;
+}
 
 public sealed class BackupSettings
 {

@@ -17,11 +17,8 @@ internal abstract partial class WidgetSurfaceController
         var target = ControlCenterPresentation.ControlCenterTarget.Microphone;
         var pressed = IsControlPressed(widget, target);
         var hovered = IsControlHovered(widget, target);
-        var ink = ResolveAutoTextColor(background);
-        var fill = Mix(background, ink, WidgetContentVisuals.ControlRowTint(hovered || _microphoneWidget == widget, pressed));
-        using var path = RoundedRectangle(bounds, WidgetContentVisuals.ControlRowRadius);
-        using var brush = new SolidBrush(fill);
-        graphics.FillPath(brush, path);
+        DrawContentWash(graphics, bounds, text, pressed ? 42 : hovered || _microphoneWidget == widget ? 30 : 16,
+            WidgetContentVisuals.ControlRowRadius);
         var size = pressed ? 13f : 14f;
         TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.Mic,
             new(bounds.X + (bounds.Width - size) / 2, bounds.Y + (bounds.Height - size) / 2, size, size), text, size);

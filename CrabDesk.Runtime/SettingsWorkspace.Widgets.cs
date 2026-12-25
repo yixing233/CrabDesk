@@ -21,7 +21,12 @@ public sealed partial class SettingsWorkspace
         {
             widget.Id, Kind = Wire(widget.Kind), widget.Title, widget.MonitorId,
             Placement = Wire(widget.Placement), Size = Wire(widget.Size), widget.Bounds, widget.IsLocked,
-            BackgroundMaterial = widget.BackgroundMaterial == WidgetBackgroundMaterial.Solid ? "solid" : "acrylic",
+            BackgroundMaterial = widget.BackgroundMaterial switch
+            {
+                WidgetBackgroundMaterial.Solid => "solid",
+                WidgetBackgroundMaterial.Transparent => "transparent",
+                _ => "acrylic"
+            },
             ColorTheme = Wire(widget.ColorTheme),
             Typography = new { widget.FontFamily, FontScale = widget.FontScale * 100, widget.FontWeight, Italic = widget.FontItalic },
             Clock = new { widget.Use24HourClock, widget.ShowSeconds },
@@ -146,6 +151,7 @@ public sealed partial class SettingsWorkspace
                 {
                     "solid" => WidgetBackgroundMaterial.Solid,
                     "acrylic" => WidgetBackgroundMaterial.Acrylic,
+                    "transparent" => WidgetBackgroundMaterial.Transparent,
                     _ => throw new JsonException()
                 };
                 break;

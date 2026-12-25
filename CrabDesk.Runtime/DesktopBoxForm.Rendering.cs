@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices.ComTypes;
 using CrabDesk.Core;
@@ -142,10 +143,11 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
 
     private void PrepareHeightAnimationVisualCache(DesktopBox box)
     {
-        if (!_isCompositedByIconSurface || IsDisposed || _resourcesDisposed)
+        if (IsDisposed || _resourcesDisposed)
         {
             return;
         }
+        ReleaseHeightAnimationVisualCache(box.Id);
         if (!AreRequiredBoxIconsLoaded(box))
         {
             // Keep loading icons asynchronously, but still build a provisional
@@ -158,12 +160,6 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
                 QueueIconBitmapLoad(key);
             }
         }
-        else
-        {
-            _heightAnimationCacheRequestBoxIds.Remove(box.Id);
-        }
-        ReleaseHeightAnimationVisualCache(box.Id);
-
         var geometry = CreateBoxGeometry(box, (float)box.Bounds.Height, isCollapsed: false);
         var cacheBounds = CalculateMovingBoxVisualCacheBounds(geometry.Bounds, _scale);
         var pixelWidth = Math.Max(1, (int)Math.Round(cacheBounds.Width * _scale));
@@ -173,13 +169,9 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             graphics.Clear(Color.Transparent);
             graphics.CompositingMode = CompositingMode.SourceOver;
-            // This bitmap is used only during the short height transition.
-            // Keep the interactive prewarm cheap; the settled frame is drawn
-            // again through the regular high-quality renderer afterwards.
-            graphics.CompositingQuality = CompositingQuality.HighSpeed;
-            graphics.SmoothingMode = SmoothingMode.HighSpeed;
-            graphics.InterpolationMode = InterpolationMode.Low;
-            graphics.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            // Sample the same icon edges as the settled layer on fractional DPI.
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
             graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             graphics.TextContrast = 4;
             graphics.Transform = new Matrix(
@@ -196,7 +188,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
                 cacheBounds,
                 includeDropPreview: true,
                 includeSelectionRectangle: false,
-                includeItemHoverFeedback: false);
+                includeItemHoverFeedback: false,
+                animationSnapshot: true);
             graphics.ResetTransform();
         }
 
@@ -209,6 +202,16 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             PrepareHeightAnimationVisualCache(box);
         }
+    }
+
+    private static TextureBrush FadedContentBrush(Bitmap bitmap, float opacity)
+    {
+        using var attributes = new ImageAttributes();
+        attributes.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
+        return new TextureBrush(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height), attributes)
+        {
+            WrapMode = WrapMode.Clamp
+        };
     }
 
     private bool DrawHeightAnimationVisualCache(
@@ -230,34 +233,33 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             return true;
         }
 
-        // Paint the cache *through* the rounded outline instead of clipping to
-        // it. A GDI+ clip region is hard edged whatever the smoothing mode, so
-        // the bottom edge the animation moves — the one edge the eye follows —
-        // came out aliased on every frame and then snapped to a smooth edge the
-        // moment the settled frame landed. Filling with the cache as a brush
-        // antialiases that edge at ~0.36 ms per blit (vs ~0.18 ms for clip+blit,
-        // well within the 15 ms frame budget) and keeps the moving edge clean.
+        // The moving frame owns its outline. Only tabs and items are cached,
+        // so revealing them never dims the underlying acrylic or the title.
         var state = graphics.Save();
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = RoundedRectangle(
             RectangleF.Inflate(geometry.Bounds, -0.5f, -0.5f),
-            (float)_runtime.State.Settings.Appearance.CornerRadius);
-        using var brush = new TextureBrush(cache.Bitmap, WrapMode.Clamp)
+            BoxRadius(geometry.Box, geometry.Bounds.Height));
+        var baseColor = ParseOpaqueColor(geometry.Box.Appearance.Background);
+        DrawBoxSurface(graphics, geometry, baseColor, path);
+        var opacity = (float)_heightAnimations[geometry.Box.Id].ContentOpacity(geometry.Box, geometry.Bounds.Height);
+        if (opacity > 0)
         {
-            // The cache holds device pixels with its own origin at
-            // cache.Bounds, and CalculateMovingBoxVisualCacheBounds already
-            // pinned that origin to a whole device pixel. Undoing the scale here
-            // leaves an exact integer pixel translation once the layer's own
-            // scale transform is applied, so the blit stays unresampled.
-            Transform = new Matrix(
+            using var brush = opacity >= 1
+                ? new TextureBrush(cache.Bitmap, WrapMode.Clamp)
+                : FadedContentBrush(cache.Bitmap, opacity);
+            // Keep the sampled texture on physical pixels, even at fractional DPI.
+            using var cacheTransform = new Matrix(
                 1f / (float)_scale,
                 0,
                 0,
                 1f / (float)_scale,
                 cache.Bounds.X,
-                cache.Bounds.Y),
-        };
-        graphics.FillPath(brush, path);
+                cache.Bounds.Y);
+            brush.Transform = cacheTransform;
+            graphics.FillPath(brush, path);
+        }
+        DrawBoxTitle(graphics, geometry, baseColor, animated: true);
         graphics.Restore(state);
         return true;
     }
@@ -310,7 +312,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         };
         using var path = RoundedRectangle(
             outline,
-            Math.Max(2, (float)_runtime.State.Settings.Appearance.CornerRadius - 1));
+            Math.Max(2, BoxRadius(geometry.Box, geometry.Bounds.Height) - 1));
         graphics.DrawPath(border, path);
 
         if (preview.TargetManualTabIndex is not { } tabIndex ||
@@ -391,6 +393,91 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             font);
     }
 
+    private static RectangleF CompactTitleBounds(RectangleF header, bool showDetails)
+    {
+        var inset = showDetails ? 36 : 12;
+        return new(header.X + inset, header.Y, Math.Max(0, header.Width - inset * 2), header.Height);
+    }
+
+    internal static RectangleF AnimatedTitleBounds(RectangleF header, float fullWidth, double reveal, bool showDetails = true)
+    {
+        var compact = CompactTitleBounds(header, showDetails);
+        var full = CalculateTitleTextBounds(new RectangleF(header.X, header.Y, fullWidth, header.Height), centered: true);
+        var t = (float)DesktopMotion.BoxFade(reveal, .12, .94);
+        // Narrow boxes reserve more space on the right for the two actions.
+        // Follow the moving centre, gradually adopting that asymmetric inset.
+        var left = compact.Left + (full.Left - compact.Left) * t;
+        var right = compact.Right + (full.Right - fullWidth + header.Width - compact.Right) * t;
+        return new(left, header.Y, Math.Max(0, right - left), header.Height);
+    }
+
+    private void DrawBoxTitle(Graphics graphics, BoxGeometry geometry, Color baseColor, bool animated = false)
+    {
+        var box = geometry.Box;
+        var header = geometry.Header;
+        var title = ResolveTitleColor(box.Appearance.TitleColor, baseColor);
+        var compact = CompactHeader(geometry) || (animated && _runtime.State.Settings.Appearance.CompactCollapsedBoxes);
+        var reveal = DesktopMotion.BoxReveal(geometry.Bounds.Height, header.Height, box.Bounds.Height);
+        using var format = new StringFormat
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        if (compact && ShowCollapsedDetails)
+        {
+            var alpha = (int)(255 * (1 - DesktopMotion.BoxFade(reveal, .01, .28)));
+            if (alpha > 0)
+            {
+                var icon = box.IsMappedFolder ? TablerRuntimeIcon.FolderOpen :
+                    box.ManualTabs.Count > 0 ? TablerRuntimeIcon.Layers : box.Title switch
+                    {
+                        "工具" or "Tools" => TablerRuntimeIcon.SlidersHorizontal,
+                        "AI" or "人工智能" => TablerRuntimeIcon.Sparkles,
+                        "网络" or "Network" => TablerRuntimeIcon.Network,
+                        "浏览器" or "Browsers" => TablerRuntimeIcon.AppWindow,
+                        "文档" or "Documents" => TablerRuntimeIcon.File,
+                        "音乐" or "Music" => TablerRuntimeIcon.Music,
+                        "办公" or "Office" or "office" => TablerRuntimeIcon.Pencil,
+                        "下载" or "Downloads" => TablerRuntimeIcon.Download,
+                        _ => box.IsAutoGenerated ? TablerRuntimeIcon.Tags : TablerRuntimeIcon.LayoutGrid
+                    };
+                var accent = ResolveAccentColor(baseColor, ParseOpaqueColor(box.Appearance.Accent));
+                TablerRuntimeIcons.Draw(graphics, icon, new RectangleF(header.X + 12, header.Y, 18, header.Height),
+                    Color.FromArgb(alpha, Mix(title, accent, .4)), 16);
+                var count = GetCachedItemsForBox(box.Id).Count;
+                var badge = new RectangleF(header.Right - 34, header.Y + (header.Height - 18) / 2, 25, 18);
+                using var badgePath = RoundedRectangle(badge, 7);
+                using var badgeFill = new SolidBrush(Color.FromArgb(alpha / 9, title));
+                graphics.FillPath(badgeFill, badgePath);
+                using var counter = CreateFont(BoxAppearance.DefaultFontFamily, 8, FontStyle.Regular, GraphicsUnit.Point);
+                _boxText.Draw(graphics, count > 99 ? "99+" : count.ToString(), counter,
+                    Color.FromArgb(alpha, title), badge, format);
+            }
+        }
+        if (_editingBox?.Id == box.Id) return;
+        using var font = CreateFont(box.Appearance.TitleFontFamily, (float)box.Appearance.TitleFontSize,
+            box.Appearance.TitleFontBold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+        var titleBounds = !compact ? CalculateTitleTextBounds(header, centered: true) :
+            animated ? AnimatedTitleBounds(header, (float)box.Bounds.Width, reveal, ShowCollapsedDetails)
+                : CompactTitleBounds(header, ShowCollapsedDetails);
+        _boxText.Draw(graphics, box.Title, font, title, titleBounds, format);
+    }
+
+    private void DrawBoxSurface(Graphics graphics, BoxGeometry geometry, Color baseColor, GraphicsPath path)
+    {
+        var opacity = geometry.Box.Appearance.ResolveBackgroundOpacity(BoxesUseAcrylic);
+        using var fill = new SolidBrush(ApplyOpacity(baseColor, opacity));
+        graphics.FillPath(fill, path);
+        var appearance = _runtime.State.Settings.Appearance;
+        if (!appearance.ShowBorder) return;
+        var stroke = BoxBorderStyle.ApplyTint(BoxBorderStyle.ResolveStroke(baseColor, UsesLightText(baseColor),
+            appearance.BorderColor, appearance.BorderOpacity), opacity);
+        using var border = new Pen(stroke, BoxBorderStyle.ResolveWidth(appearance.BorderWidth));
+        graphics.DrawPath(border, path);
+    }
+
     private void DrawBox(
         Graphics graphics,
         BoxGeometry geometry,
@@ -400,67 +487,26 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         bool includeSelectionRectangle = true,
         IReadOnlySet<string>? suppressedHoverItemKeys = null,
         bool includeItemHoverFeedback = true,
-        bool includeCompositedHeaderActions = false)
+        bool includeCompositedHeaderActions = false,
+        bool animationSnapshot = false)
     {
+        // Acrylic and regular windows use DrawBox directly. Reveal the same fixed
+        // full-size snapshot as the icon layer, even when the box is closing.
+        if (!animationSnapshot && _heightAnimations.ContainsKey(geometry.Box.Id) &&
+            DrawHeightAnimationVisualCache(graphics, geometry, clipBounds))
+            return;
+
         var baseColor = ParseOpaqueColor(geometry.Box.Appearance.Background);
-        var opacity = geometry.Box.Appearance.ResolveBackgroundOpacity(BoxesUseAcrylic);
-        var boxColor = ApplyOpacity(baseColor, opacity);
         var textColor = ResolveAutoTextColor(baseColor);
         var isDarkSurface = UsesLightText(baseColor);
-        var paintedBounds = RectangleF.Inflate(geometry.Bounds, -0.5f, -0.5f);
-        using var path = RoundedRectangle(
-            paintedBounds,
-            (float)_runtime.State.Settings.Appearance.CornerRadius);
-        using var fill = new SolidBrush(boxColor);
-        graphics.FillPath(fill, path);
-
-        // The outline is stroked on top of the fill, before the header and
-        // items, so the content never paints over its own rim. It traces the
-        // fill path exactly: the stroke is centred on that path, so its outer
-        // half reaches geometry.Bounds and its corners stay concentric with the
-        // fill's instead of cutting inside them.
-        var appearance = _runtime.State.Settings.Appearance;
-        if (appearance.ShowBorder)
+        if (!animationSnapshot)
         {
-            var stroke = BoxBorderStyle.ApplyTint(
-                BoxBorderStyle.ResolveStroke(
-                    baseColor,
-                    isDarkSurface,
-                    appearance.BorderColor,
-                    appearance.BorderOpacity),
-                opacity);
-            using var border = new Pen(stroke, BoxBorderStyle.ResolveWidth(appearance.BorderWidth));
-            graphics.DrawPath(border, path);
+            using var path = RoundedRectangle(RectangleF.Inflate(geometry.Bounds, -0.5f, -0.5f),
+                BoxRadius(geometry.Box, geometry.Bounds.Height));
+            DrawBoxSurface(graphics, geometry, baseColor, path);
+            DrawBoxTitle(graphics, geometry, baseColor);
         }
-
-        using var titleFont = CreateFont(
-            geometry.Box.Appearance.TitleFontFamily,
-            (float)geometry.Box.Appearance.TitleFontSize,
-            geometry.Box.Appearance.TitleFontBold ? FontStyle.Bold : FontStyle.Regular,
-            GraphicsUnit.Point);
-        using var titleBrush = new SolidBrush(ResolveTitleColor(geometry.Box.Appearance.TitleColor, baseColor));
-        using var titleFormat = new StringFormat
-        {
-            Alignment = StringAlignment.Center,
-            LineAlignment = StringAlignment.Center,
-            Trimming = StringTrimming.EllipsisCharacter,
-            FormatFlags = StringFormatFlags.NoWrap
-        };
-        if (_editingBox?.Id != geometry.Box.Id)
-        {
-            var titleBounds = CalculateTitleTextBounds(geometry.Header, centered: true);
-            // The header always names the box, never the selected sub-tab. A
-            // collapsed box hides its tab bar, so borrowing the tab title left
-            // it wearing a name with no way to tell it apart from a real box of
-            // that name. The tab bar already marks the active tab with the
-            // accent colour and an underline.
-            _boxText.Draw(graphics,
-                geometry.Box.Title,
-                titleFont, titleBrush.Color,
-                titleBounds,
-                titleFormat);
-        }
-        if (ShouldDrawHeaderActionsOnCurrentLayer(
+        if (!animationSnapshot && !CompactHeader(geometry) && ShouldDrawHeaderActionsOnCurrentLayer(
                 _isCompositedByIconSurface,
                 _headerActionOverlayUnavailable,
                 includeCompositedHeaderActions) &&
@@ -515,6 +561,9 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             DrawBoxContent(graphics, geometry, clipBounds, includeDropPreview,
                 selectedItemKeys, includeSelectionRectangle, suppressedHoverItemKeys, includeItemHoverFeedback);
         }
+        // The snapshot can be prepared before the animation is registered.
+        // Keep transient controls out of the bitmap, including the resize grip.
+        if (animationSnapshot) return;
         DrawVerticalScrollBar(graphics, geometry,
             ResolveAccentColor(baseColor, ParseOpaqueColor(geometry.Box.Appearance.Accent)), textColor);
         if (includeDropPreview)

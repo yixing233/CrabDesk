@@ -196,7 +196,9 @@ public sealed record WidgetWeatherIndex(string Name, string Value)
 public static class DesktopWidgets
 {
     public static bool HasBackground(DesktopWidget widget) =>
-        widget.Kind != DesktopWidgetKind.Lyrics || !widget.LyricsTransparentBackground;
+        widget.Kind == DesktopWidgetKind.Lyrics
+            ? !widget.LyricsTransparentBackground
+            : widget.BackgroundMaterial != WidgetBackgroundMaterial.Transparent;
 
     public static bool RequiresMonitoring(DesktopWidgetKind kind) => kind is
         DesktopWidgetKind.Performance or DesktopWidgetKind.Network or DesktopWidgetKind.ControlCenter or DesktopWidgetKind.Lyrics;

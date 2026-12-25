@@ -2367,6 +2367,22 @@ internal sealed class DesktopIconSurface : Forms.Form, IDesktopDropForwardTarget
             ? runtimeSort
             : desktopViewState.Sort;
 
+    internal static IReadOnlyDictionary<string, DesktopIconGridCell>? ReflowStoredLayout(
+        IEnumerable<DesktopIconGridItem> items, DesktopGridTopology? previous, DesktopGridTopology current)
+    {
+        if (previous == current) return null;
+        if (previous is null)
+        {
+            // A newly created surface has no previous metrics. Only reflow if
+            // saved cells no longer fit; gaps alone may be intentional.
+            var saved = items.ToArray();
+            if (saved.All(item => item.Cell.Column < current.ColumnCount && item.Cell.Row < current.RowCount))
+                return null;
+            items = saved;
+        }
+        return DesktopIconGridLayout.Reflow(items, current.ColumnCount, current.RowCount);
+    }
+
     private void RebuildGeometry()
     {
         _items.Clear();
@@ -2412,22 +2428,21 @@ internal sealed class DesktopIconSurface : Forms.Form, IDesktopDropForwardTarget
             .Where(entry => entry.Placement is not null)
             .ToArray();
         var previousGridTopology = _previousGridTopology;
-        var gridCapacityChanged = useStoredLayout &&
-            previousGridTopology is { } previousTopology &&
-            previousTopology != gridTopology;
-        var reflowedCells = gridCapacityChanged
-            ? DesktopIconGridLayout.Reflow(
+        var reflowedCells = useStoredLayout && storedEntries.Length > 0
+            ? ReflowStoredLayout(
                 storedEntries.Select(entry => new DesktopIconGridItem(
                     entry.Item.Key.ToString(),
                     new DesktopIconGridCell(entry.Placement!.Column, entry.Placement.Row))),
-                grid.ColumnCount,
-                grid.RowCount)
+                previousGridTopology, gridTopology)
             : null;
         if (reflowedCells is not null)
         {
+            var source = previousGridTopology is { } prior
+                ? $"{prior.ColumnCount}x{prior.RowCount}"
+                : "saved-layout";
             DiagnosticLog.Info(
                 $"Desktop icon grid reflow monitor={_monitor.Id} " +
-                $"from={previousGridTopology!.Value.ColumnCount}x{previousGridTopology.Value.RowCount} " +
+                $"from={source} " +
                 $"to={gridTopology.ColumnCount}x{gridTopology.RowCount} " +
                 $"items={storedEntries.Length} order=column-major");
         }
@@ -3184,7 +3199,7 @@ internal sealed class DesktopIconSurface : Forms.Form, IDesktopDropForwardTarget
             : surfaceBounds;
     }
 
-    private static void DrawImageWithAlpha(Graphics graphics, Image image, RectangleF bounds, float alpha)
+    private void DrawImageWithAlpha(Graphics graphics, Image image, RectangleF bounds, float alpha)
     {
         var imageBounds = IconImageLayout.Contain(image, bounds);
         if (imageBounds.IsEmpty)
@@ -3195,6 +3210,10 @@ internal sealed class DesktopIconSurface : Forms.Form, IDesktopDropForwardTarget
         alpha = Math.Clamp(alpha, 0, 1);
         if (alpha >= 0.999f)
         {
+            // The cached tile already has the target pixel dimensions. Align
+            // its origin at fractional DPI without moving the layout or hit box.
+            imageBounds.X = (float)(Math.Round(imageBounds.X * _scale) / _scale);
+            imageBounds.Y = (float)(Math.Round(imageBounds.Y * _scale) / _scale);
             graphics.DrawImage(image, imageBounds);
             return;
         }
@@ -5925,7 +5944,7 @@ internal sealed class DesktopIconSurface : Forms.Form, IDesktopDropForwardTarget
         int ColumnCount,
         int RowCount);
 
-    private readonly record struct DesktopGridTopology(int ColumnCount, int RowCount);
+    internal readonly record struct DesktopGridTopology(int ColumnCount, int RowCount);
 
     private readonly record struct GridCell(int Column, int Row);
 

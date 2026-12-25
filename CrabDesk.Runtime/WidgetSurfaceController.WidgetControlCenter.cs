@@ -47,8 +47,7 @@ internal abstract partial class WidgetSurfaceController
         _controlPressedWidgetId == widget.Id && _controlPressedTarget == target;
 
     /// <summary>
-    /// Draws the control centre: three toggle tiles, two sliders and a media
-    /// strip.
+    /// Draws the configured quick actions, sliders, device selectors and media strip.
     ///
     /// Every control renders as unavailable when the machine offers no reading,
     /// which is why the snapshot's fields are nullable. A toggle drawn "off" on
@@ -61,54 +60,65 @@ internal abstract partial class WidgetSurfaceController
         using var widgetView = EnterWidgetView();
         var body = MonitorBody(widget);
         var snapshot = widget.Controls;
-        // Inner panels paint an opaque shade of the card colour. They used to be
-        // a translucent white, which let the wallpaper through and turned a light
-        // backdrop into a pale surface that white text could not be read on.
+        // A manual foreground choice changes text and controls only.
         var surfaceInk = ResolveAutoTextColor(background);
-        var panel = Mix(background, surfaceInk, WidgetContentVisuals.ControlGroupTint);
+        var panel = Color.FromArgb(WidgetHasBackground(widget) ? 18 : 0, surfaceInk);
 
         var actions = ControlQuickActions.For(widget);
+        // Keep the whole row on one baseline, including custom actions with
+        // longer titles. Narrow tiles stack when any one title doesn't fit.
+        Span<float> titleWidths = stackalloc float[actions.Count];
+        var tileWidth = ControlCenterPresentation.QuickAction(body, 0, actions.Count).Width;
+        var inline = tileWidth >= 76;
+        for (var index = 0; inline && index < actions.Count; index++)
+        {
+            var label = ControlQuickActions.Label(actions[index], snapshot);
+            titleWidths[index] = MathF.Ceiling(MeasureWidgetText(graphics, label, 12.5f, true)) + 6;
+            inline = titleWidths[index] + 19 + (ControlQuickActions.HasDetails(actions[index]) ? 12 : 0) + 8 <= tileWidth;
+        }
         for (var index = 0; index < actions.Count; index++)
         {
             var cell = MonitorRectangle(widget, ControlCenterPresentation.QuickAction(body, index, actions.Count));
-            DrawControlCenterQuickAction(graphics, cell, actions[index], snapshot, text, muted, background, surfaceInk, widget);
+            DrawControlCenterQuickAction(graphics, cell, actions[index], snapshot, text, muted, surfaceInk, widget,
+                inline ? titleWidths[index] : 0);
         }
 
         var sliders = MonitorRectangle(widget, ControlCenterPresentation.SliderArea(body));
         var half = (sliders.Width - 14) / 2;
         DrawControlCenterSlider(graphics, new RectangleF(sliders.X, sliders.Y, half, sliders.Height),
-            "音量", ControlCenterPresentation.VolumeText(snapshot), snapshot?.VolumePercent, surfaceInk, muted, ContentTone("content-volume", text), labelInset: 26, valueInset: 26);
+            "音量", ControlCenterPresentation.VolumeText(snapshot), snapshot?.VolumePercent, text, muted, ContentTone("content-volume", surfaceInk), labelInset: 26, valueInset: 26);
         DrawControlCenterMuteButton(graphics, widget,
             MonitorRectangle(widget, ControlCenterPresentation.VolumeMuteButton(body)), text, muted, background);
         DrawControlCenterMixerButton(graphics, widget,
             MonitorRectangle(widget, ControlCenterPresentation.VolumeMixerButton(body)), text, background);
+        var brightness = _runtime.BrightnessLabels(widget);
         DrawControlCenterSlider(graphics, new RectangleF(sliders.X + half + 14, sliders.Y, half, sliders.Height),
-            "亮度", ControlCenterPresentation.BrightnessText(snapshot), snapshot?.BrightnessPercent, surfaceInk, muted, ContentTone("content-brightness", text), labelInset: 20);
+            half >= 150 ? brightness.Slider : "亮度", ControlCenterPresentation.BrightnessText(snapshot), snapshot?.BrightnessPercent, text, muted, ContentTone("content-brightness", surfaceInk), labelInset: 20);
         TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.Sun, new(sliders.X + half + 14, sliders.Y, 16, 16),
             snapshot?.BrightnessPercent is null ? Color.FromArgb(100, muted) : text, 16);
 
-        var displayTarget = ControlCenterPresentation.ControlCenterTarget.BrightnessDisplayRow;
-        DrawControlCenterDevice(graphics, MonitorRectangle(widget, ControlCenterPresentation.BrightnessDisplayRow(body)),
-            new ControlCenterSnapshot { OutputDeviceName = "亮度 · " + _runtime.ControlBrightnessDisplayLabel(widget) }, text, muted,
-            Mix(background, surfaceInk, WidgetContentVisuals.ControlRowTint(
-                IsControlHovered(widget, displayTarget), IsControlPressed(widget, displayTarget))),
-            leadingIcon: TablerRuntimeIcon.Monitor, forceChoice: true);
-
-        var mediaArea = MonitorRectangle(widget, ControlCenterPresentation.MediaArea(body));
-        var outputRow = MonitorRectangle(widget, ControlCenterPresentation.OutputRow(
-            ControlCenterPresentation.MediaArea(body)));
-        var outputHovered = IsControlHovered(widget, ControlCenterPresentation.ControlCenterTarget.OutputRow);
-        var outputPressed = IsControlPressed(widget, ControlCenterPresentation.ControlCenterTarget.OutputRow);
-        DrawControlCenterDevice(graphics, outputRow, snapshot, text, muted,
-            Mix(background, surfaceInk, WidgetContentVisuals.ControlRowTint(outputHovered, outputPressed)));
+        var displayRow = MonitorRectangle(widget, ControlCenterPresentation.BrightnessDisplayRow(body));
+        var mediaArea = ControlCenterPresentation.MediaArea(body);
+        var outputRow = MonitorRectangle(widget, ControlCenterPresentation.OutputRow(mediaArea));
+        var separatorY = (displayRow.Bottom + outputRow.Top) / 2;
+        using var separator = new Pen(Color.FromArgb(38, surfaceInk), .8f);
+        graphics.DrawLine(separator, displayRow.Left + 28, separatorY, displayRow.Right - 6, separatorY);
+        DrawControlCenterDevice(graphics, displayRow, brightness.Display, text, muted,
+            DeviceFeedback(widget, ControlCenterPresentation.ControlCenterTarget.BrightnessDisplayRow, text),
+            leadingIcon: TablerRuntimeIcon.Monitor, hasChoice: true);
+        DrawControlCenterDevice(graphics, outputRow, snapshot?.OutputDeviceName, text, muted,
+            DeviceFeedback(widget, ControlCenterPresentation.ControlCenterTarget.OutputRow, text),
+            hasChoice: snapshot?.OutputDevices.Count > 1);
         DrawMicrophoneButton(graphics, widget, text, background);
-        var panelBounds = MonitorRectangle(widget, ControlCenterPresentation.MediaPanel(
-            ControlCenterPresentation.MediaArea(body)));
+        var panelBounds = MonitorRectangle(widget, ControlCenterPresentation.MediaPanel(mediaArea));
         DrawControlCenterMedia(graphics, panelBounds, snapshot, text, muted, accent, panel, surfaceInk, widget);
     }
 
+    private Color DeviceFeedback(DesktopWidget widget, ControlCenterPresentation.ControlCenterTarget target, Color ink) =>
+        Color.FromArgb(IsControlPressed(widget, target) ? 40 : IsControlHovered(widget, target) ? 23 : 0, ink);
+
     protected void DrawControlCenterQuickAction(Graphics graphics, RectangleF cell, ControlCenterQuickAction action,
-        ControlCenterSnapshot? snapshot, Color text, Color muted, Color background, Color surfaceInk, DesktopWidget widgetRef)
+        ControlCenterSnapshot? snapshot, Color text, Color muted, Color surfaceInk, DesktopWidget widgetRef, float titleWidth)
     {
         using var widgetView = EnterWidgetView();
         var toggle = ControlQuickActions.Toggle(action);
@@ -129,15 +139,19 @@ internal abstract partial class WidgetSurfaceController
         var hovered = available && IsControlHovered(widgetRef, target);
         var pressed = available && IsControlPressed(widgetRef, target);
         var active = available && on;
-        var fill = Mix(background, on ? tone : surfaceInk,
-            WidgetContentVisuals.ControlTileTint(available, on, surfaceInk.R > 128, hovered, pressed) + (active ? .10 : 0));
+        var tint = WidgetContentVisuals.ControlTileTint(available, on, surfaceInk.R > 128, hovered, pressed);
+        var fill = active
+            ? Mix(surfaceInk.R > 128 ? Color.FromArgb(38, 82, 156) : Color.FromArgb(203, 225, 255), tone, tint)
+            : Color.FromArgb((int)(255 * tint) + (WidgetHasBackground(widgetRef) ? 8 : 0), surfaceInk);
         using var brush = new SolidBrush(fill);
         graphics.FillPath(brush, path);
 
-        var labelInk = available ? text : muted;
-        // The glyph carries the meaning at a glance; the words underneath say
-        // which switch it is and what state it is in.
-        var iconSize = 22f;
+        var labelInk = available ? text : Color.FromArgb(150, muted);
+        var label = ControlQuickActions.Label(action, snapshot);
+        var hasDetails = ControlQuickActions.HasDetails(action);
+        var groupWidth = 19 + titleWidth + (hasDetails ? 12 : 0);
+        var inline = titleWidth > 0;
+        var iconSize = inline ? 17f : 19f;
         var icon = action switch
         {
             ControlCenterQuickAction.WiFi => snapshot?.WiFiEnabled is false ? TablerRuntimeIcon.WifiOff : TablerRuntimeIcon.Wifi,
@@ -151,24 +165,28 @@ internal abstract partial class WidgetSurfaceController
             ControlCenterQuickAction.NetworkAdapters => TablerRuntimeIcon.Network,
             _ => TablerRuntimeIcon.Cog
         };
+        var left = cell.X + (cell.Width - (inline ? groupWidth : iconSize)) / 2;
         TablerRuntimeIcons.Draw(graphics, icon,
-            new RectangleF(cell.X + (cell.Width - iconSize) / 2, cell.Y + 3, iconSize, iconSize),
-            active ? ResolveAutoTextColor(fill) : available ? tone : Color.FromArgb(115, muted), iconSize);
-        WidgetText(graphics, ControlQuickActions.Label(action, snapshot),
-            new RectangleF(cell.X, cell.Y + 27, cell.Width, 15), labelInk, 11f, bold: true, centered: true);
+            new RectangleF(left, cell.Y + (inline ? 9 : 4), iconSize, iconSize),
+            active ? surfaceInk : available ? tone : Color.FromArgb(115, surfaceInk), iconSize);
+        var title = inline
+            ? new RectangleF(left + 19, cell.Y + 8, titleWidth, 19)
+            : new RectangleF(cell.X, cell.Y + 22, cell.Width, 17);
+        WidgetText(graphics, label, title, labelInk, cell.Width < 56 ? 10 : 12.5f, bold: true, centered: !inline);
         WidgetText(graphics, ControlQuickActions.Status(action, snapshot),
-            new RectangleF(cell.X + 3, cell.Y + 42, cell.Width - 6, 13), labelInk, 9f, centered: true);
-        if (ControlQuickActions.HasDetails(action))
+            new RectangleF(cell.X + 2, cell.Y + (inline ? 29 : 38), cell.Width - 4, inline ? 19 : 16), active ? text : muted,
+            cell.Width < 56 ? 9 : inline ? 12 : 11.5f, centered: true);
+        if (hasDetails)
         {
             var bounds = MediaRectangle(ControlCenterPresentation.QuickActionDetails(new(cell.X, cell.Y, cell.Width, cell.Height)));
             if (IsControlHovered(widgetRef, details) || IsControlPressed(widgetRef, details))
             {
                 using var hoverPath = RoundedRectangle(RectangleF.Inflate(bounds, -2, -2), 5);
-                using var hoverBrush = new SolidBrush(Mix(fill, surfaceInk, .12));
+                using var hoverBrush = new SolidBrush(Color.FromArgb(36, labelInk));
                 graphics.FillPath(hoverBrush, hoverPath);
             }
             TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.ChevronRight,
-                new(cell.X + cell.Width - 15, cell.Y + 8, 10, 12), labelInk, 12);
+                new(cell.Right - 15, cell.Y + (inline ? 11 : 8), 10, 12), labelInk, 12);
         }
     }
 
@@ -197,7 +215,7 @@ internal abstract partial class WidgetSurfaceController
     protected static void DrawControlCenterSlider(Graphics graphics, RectangleF cell, string label, string value,
         double? percent, Color text, Color muted, Color accent, float labelInset = 0, float valueInset = 0)
     {
-        WidgetText(graphics, label, new RectangleF(cell.X + labelInset, cell.Y, cell.Width / 2 - labelInset, 16), muted, 11);
+        WidgetText(graphics, label, new RectangleF(cell.X + labelInset, cell.Y, cell.Width / 2 - labelInset, 16), text, 12);
         WidgetText(graphics, value, new RectangleF(cell.X + cell.Width / 2, cell.Y, cell.Width / 2 - valueInset, 16), muted, 11, rightAligned: true);
         const float height = (float)WidgetContentVisuals.SliderTrackHeight;
         const float thumb = (float)WidgetContentVisuals.SliderThumbDiameter;
@@ -214,7 +232,11 @@ internal abstract partial class WidgetSurfaceController
             using var fillPath = RoundedRectangle(filled, Math.Min(height, filled.Width) / 2);
             graphics.FillPath(fillBrush, fillPath);
         }
-        graphics.FillEllipse(fillBrush, filled.Right - thumb / 2, track.Y + (height - thumb) / 2, thumb, thumb);
+        var center = Math.Clamp(filled.Right, track.Left + thumb / 2, track.Right - thumb / 2);
+        using var thumbBrush = new SolidBrush(Color.White);
+        graphics.FillEllipse(thumbBrush, center - thumb / 2, track.Y + (height - thumb) / 2, thumb, thumb);
+        using var ring = new Pen(accent, 1.6f);
+        graphics.DrawEllipse(ring, center - thumb / 2, track.Y + (height - thumb) / 2, thumb, thumb);
     }
 
     /// <summary>
@@ -222,26 +244,21 @@ internal abstract partial class WidgetSurfaceController
     /// next endpoint, so changing output does not need a menu.
     /// </summary>
     protected static void DrawControlCenterDevice(Graphics graphics, RectangleF bounds,
-        ControlCenterSnapshot? snapshot, Color text, Color muted, Color rowFill, TablerRuntimeIcon? leadingIcon = null, bool forceChoice = false)
+        string? deviceName, Color text, Color muted, Color rowFill, bool hasChoice, TablerRuntimeIcon? leadingIcon = null)
     {
-        var name = snapshot?.OutputDeviceName is { Length: > 0 } device ? device : "输出设备不可用";
-        // A filled row with body-coloured text and a speaker glyph: the previous
-        // accent-on-transparent version was unreadable over a light or acrylic
-        // backdrop, and gave no hint that the row is clickable.
-        using var path = RoundedRectangle(bounds, WidgetContentVisuals.ControlRowRadius);
-        using var brush = new SolidBrush(rowFill);
-        graphics.FillPath(brush, path);
+        var name = string.IsNullOrWhiteSpace(deviceName) ? "输出设备不可用" : deviceName;
+        if (rowFill.A > 0)
+            DrawContentWash(graphics, bounds, rowFill, rowFill.A, WidgetContentVisuals.ControlRowRadius);
         var speaker = new RectangleF(bounds.X + 8, bounds.Y + (bounds.Height - 14) / 2, 14, 14);
         var icon = leadingIcon ?? (name.Contains("耳机") || name.Contains("headphone", StringComparison.OrdinalIgnoreCase) || name.Contains("headset", StringComparison.OrdinalIgnoreCase)
             ? TablerRuntimeIcon.Headphones : TablerRuntimeIcon.Volume2);
         TablerRuntimeIcons.Draw(graphics, icon, speaker, text, 14);
-        var hasChoice = forceChoice || snapshot?.OutputDevices.Count > 1;
         var textWidth = Math.Max(0, bounds.Width - 30 - (hasChoice ? 16 : 0));
         WidgetText(graphics, name,
-            new RectangleF(bounds.X + 28, bounds.Y, textWidth, bounds.Height), text, 10.5f);
+            new RectangleF(bounds.X + 28, bounds.Y, textWidth, bounds.Height), text, 12);
         if (!hasChoice) return;
         // Signals that the row cycles through devices rather than just labelling.
-        TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.ChevronsUpDown,
+        TablerRuntimeIcons.Draw(graphics, TablerRuntimeIcon.ChevronDown,
             new RectangleF(bounds.Right - 20, bounds.Y + (bounds.Height - 13) / 2, 13, 13), muted, 13);
     }
 
@@ -259,15 +276,15 @@ internal abstract partial class WidgetSurfaceController
         if (media is null)
         {
             DrawControlArtwork(graphics, null, MediaRectangle(ControlCenterPresentation.EmptyMediaArtwork(layout)),
-                Mix(fill, surfaceInk, .08), muted);
-            WidgetText(graphics, "没有正在播放的媒体",
-                MediaRectangle(ControlCenterPresentation.EmptyMediaTitle(layout)), muted, 11.5f);
+                Color.FromArgb(24, text), ContentTone("content-music", text));
+            WidgetText(graphics, "暂无播放",
+                MediaRectangle(ControlCenterPresentation.EmptyMediaTitle(layout)), muted, WidgetContentVisuals.BodySize);
             return;
         }
         DrawControlArtwork(graphics, media?.Artwork, MediaRectangle(ControlCenterPresentation.MediaArtwork(layout)),
-            Mix(fill, surfaceInk, .08), muted);
+            Color.FromArgb(24, text), muted);
         var title = media is null ? "没有正在播放的媒体" : string.IsNullOrWhiteSpace(media.Title) ? "未知曲目" : media.Title;
-        WidgetText(graphics, title, MediaRectangle(ControlCenterPresentation.MediaTitle(layout)), text, 11.5f);
+        WidgetText(graphics, title, MediaRectangle(ControlCenterPresentation.MediaTitle(layout)), text, WidgetContentVisuals.BodySize, bold: true);
         WidgetText(graphics, media is null ? "" : string.IsNullOrWhiteSpace(media.Artist) ? media.Album : media.Artist,
             MediaRectangle(ControlCenterPresentation.MediaArtist(layout)), muted, 10);
 
@@ -330,10 +347,10 @@ internal abstract partial class WidgetSurfaceController
         {
             // Center a pill inside the hit target, with room between buttons.
             var surface = RectangleF.Inflate(bounds, -3, -1);
-            var surfaceFill = Mix(fill, surfaceInk, pressed ? 0.18 : 0.10);
+            var surfaceFill = Color.FromArgb(pressed ? 48 : 28, surfaceInk);
             using var path = RoundedRectangle(surface, surface.Height / 2);
             using var brush = new SolidBrush(surfaceFill);
-            using var border = new Pen(Mix(surfaceFill, accent, pressed ? 0.45 : 0.30), 1f);
+            using var border = new Pen(Color.FromArgb(80, accent), 1f);
             graphics.FillPath(brush, path);
             graphics.DrawPath(border, path);
         }
@@ -343,8 +360,6 @@ internal abstract partial class WidgetSurfaceController
             new RectangleF(bounds.X + (bounds.Width - size) / 2, bounds.Y + (bounds.Height - size) / 2, size, size),
             ink, size);
     }
-
-    /// <summary>Opaque shade of the card colour, used as the surface for inner panels.</summary>
 
     /// <summary>Linear blend of two colours, always opaque.</summary>
     protected static Color Mix(Color from, Color to, double amount)

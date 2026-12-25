@@ -9,6 +9,7 @@ namespace CrabDesk.Runtime;
 internal sealed partial class FileShelfWindow
 {
     private UIElement? _dragPointer;
+    private bool _dragging;
     private NativePoint _dragStart;
     private LayoutRect _dragBounds;
     private LayoutRect _workArea;
@@ -80,10 +81,9 @@ internal sealed partial class FileShelfWindow
         handle.PreviewMouseLeftButtonDown += (_, args) =>
         {
             if (_interactionDepth > 0 || !GetCursorPos(out _dragStart)) return;
-            Expand(animate: false);
             if (!View.Shell.CaptureMouse()) return;
             _dragPointer = handle;
-            _dragBounds = CurrentBounds;
+            _dragging = false;
             args.Handled = true;
         };
     }
@@ -94,15 +94,23 @@ internal sealed partial class FileShelfWindow
         {
             if (_dragPointer is null || !GetCursorPos(out var cursor)) return;
             var x = cursor.X - _dragStart.X; var y = cursor.Y - _dragStart.Y;
-            if (Math.Abs(x) + Math.Abs(y) < 3) return;
+            if (!_dragging)
+            {
+                if (Math.Abs(x) + Math.Abs(y) < 3) return;
+                _dragging = true;
+                Expand(animate: false);
+                _dragBounds = CurrentBounds;
+            }
             MoveSurface(_dragBounds with { X = _dragBounds.X + x, Y = _dragBounds.Y + y });
             args.Handled = true;
         };
         View.Shell.PreviewMouseLeftButtonUp += (_, args) =>
         {
             if (_dragPointer is null) return;
+            var open = !_dragging && _dragPointer == View.Tab;
             FinishMove();
             View.Shell.ReleaseMouseCapture();
+            if (open) Expand();
             args.Handled = true;
         };
         View.Shell.LostMouseCapture += (_, _) => { if (!View.Shell.IsMouseCaptured) FinishMove(); };
@@ -112,6 +120,8 @@ internal sealed partial class FileShelfWindow
     {
         if (_dragPointer is null || _closed) return;
         _dragPointer = null;
+        if (!_dragging) return;
+        _dragging = false;
         _workArea = CurrentWorkArea();
         (_expanded, _edge) = FileShelfPlacement.Snap(CurrentBounds, _workArea, 20 * DpiScale);
         MoveSurface(_expanded); SavePosition(); _outsideSince = 0;

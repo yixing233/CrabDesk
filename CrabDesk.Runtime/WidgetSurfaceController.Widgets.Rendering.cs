@@ -52,7 +52,7 @@ internal abstract partial class WidgetSurfaceController
         {
             Background = surface.Background,
             Accent = surface.Accent,
-            BackgroundOpacity = surface.Opacity
+            BackgroundOpacity = WidgetHasBackground(widget) ? surface.Opacity : 1
         };
     }
 
@@ -94,7 +94,7 @@ internal abstract partial class WidgetSurfaceController
             ? SignatureTint(widget.Kind) : Color.Empty;
         var text = ResolveAutoTextColor(background);
         var accent = ParseOpaqueColor(appearance.Accent);
-        var muted = Mix(background, text, IsWidgetSolid(widget) ? .70 : .82);
+        var muted = Mix(background, text, IsWidgetSolid(widget) ? .80 : .90);
         if (!signature.IsEmpty)
         {
             accent = widget.Kind switch
@@ -105,28 +105,22 @@ internal abstract partial class WidgetSurfaceController
                 _ => accent
             };
         }
-        if (!ForceSolidAppearance && widget.Kind == DesktopWidgetKind.ControlCenter && widget.ControlCenterLightText is { } lightText)
+        if (!ForceSolidAppearance && widget.Kind == DesktopWidgetKind.ControlCenter)
         {
+            var lightText = widget.ControlCenterLightText ?? (text.R > 128);
             text = lightText ? Color.White : Color.FromArgb(31, 35, 41);
-            muted = lightText ? Color.FromArgb(214, 220, 230) : Color.FromArgb(70, 78, 90);
+            muted = lightText ? Color.FromArgb(228, 232, 239) : Color.FromArgb(59, 66, 79);
         }
         var tint = appearance.Opacity;
         using var path = RoundedRectangle(RectangleF.Inflate(bounds, -.5f, -.5f), (float)WidgetCornerRadius);
         var hasBackground = WidgetHasBackground(widget);
         if (hasBackground)
         {
-            // The task rows and compact speed readout need an even backdrop.
-            var flatNetwork = widget.Kind == DesktopWidgetKind.Network && widget.NetworkDisplayMode == NetworkWidgetDisplayMode.Speeds;
-            if (!signature.IsEmpty && widget.Kind == DesktopWidgetKind.Todo)
+            if (!signature.IsEmpty && tint > 0)
             {
-                using var fill = new SolidBrush(ApplyOpacity(Mix(background, signature, .12), tint));
-                graphics.FillPath(fill, path);
-            }
-            else if (!signature.IsEmpty && !flatNetwork && tint > 0)
-            {
-                var strength = widget.Kind == DesktopWidgetKind.Weather ? .36 : .20;
-                var start = Mix(background, signature, strength);
-                var end = Mix(background, signature, strength * .15);
+                // A quiet shared surface lets the functional accents carry the colour.
+                var start = Mix(background, signature, .095);
+                var end = Mix(background, signature, .025);
                 using var fill = new LinearGradientBrush(bounds, ApplyOpacity(start, tint),
                     ApplyOpacity(end, tint), LinearGradientMode.ForwardDiagonal);
                 graphics.FillPath(fill, path);
@@ -161,11 +155,11 @@ internal abstract partial class WidgetSurfaceController
                     DesktopWidgetKind.Network => (TablerRuntimeIcon.Network, "content-network"),
                     _ => (TablerRuntimeIcon.Gauge, "content-memory")
                 };
-                TablerRuntimeIcons.Draw(graphics, icon, new(left, bounds.Y + 1, 16, (float)heading.Height), ContentTone(tone, text), 15);
+                TablerRuntimeIcons.Draw(graphics, icon, new(left, bounds.Y + 3, 16, (float)heading.Height), ContentTone(tone, text), 15);
                 offset = 21;
             }
-            WidgetText(graphics, widget.DisplayTitle, new(left + offset, bounds.Y + 1,
-                (float)heading.Width - offset, (float)heading.Height), text, 13, bold: true);
+            WidgetText(graphics, widget.DisplayTitle, new(left + offset, bounds.Y + 3,
+                (float)heading.Width - offset, (float)heading.Height), text, WidgetContentVisuals.HeadingSize, bold: true);
         }
         if (widget.Kind == DesktopWidgetKind.Weather) DrawWeatherLocationButton(graphics, widget, text, accent);
         var body = WidgetBodyRectangle(widget);
@@ -221,12 +215,11 @@ internal abstract partial class WidgetSurfaceController
         return string.IsNullOrEmpty(value) ? 0 : graphics.MeasureString(value, font, int.MaxValue, format).Width;
     }
 
-    protected static void WidgetText(Graphics graphics, string value, RectangleF bounds, Color color, float size = 12,
+    protected static void WidgetText(Graphics graphics, string value, RectangleF bounds, Color color, float size = WidgetContentVisuals.BodySize,
         bool bold = false, bool centered = false, bool multiline = false, bool strike = false, bool rightAligned = false)
     {
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        if (string.IsNullOrEmpty(value) || bounds.Width <= 0 || bounds.Height <= 0) return;
         using var font = WidgetTextRendering.CreateFont(graphics, size, bold, strike);
-        using var brush = new SolidBrush(color);
         using var format = new StringFormat
         {
             Alignment = rightAligned ? StringAlignment.Far : centered ? StringAlignment.Center : StringAlignment.Near,
@@ -234,6 +227,20 @@ internal abstract partial class WidgetSurfaceController
             Trimming = StringTrimming.EllipsisCharacter,
             FormatFlags = multiline ? 0 : StringFormatFlags.NoWrap
         };
+        if (_currentWidgetHost is WidgetSurfaceController host && !strike)
+        {
+            // The display renderer has no GDI+ side bearings. Keep the same
+            // inset for flush labels, but give centred dates their whole cell.
+            if (!centered)
+            {
+                var padding = Math.Min(2, bounds.Width / 4);
+                bounds.Inflate(-padding, 0);
+            }
+            host._widgetLabels.Draw(graphics, value, font, color, bounds, format,
+                minimumLineHeight: multiline ? 0 : font.Size * 2);
+            return;
+        }
+        using var brush = new SolidBrush(color);
         graphics.DrawString(value, font, brush, bounds, format);
     }
 
@@ -246,10 +253,10 @@ internal abstract partial class WidgetSurfaceController
     {
         var bounds = WidgetRectangle(widget);
         bounds.Width = Math.Min(bounds.Width, 180);
-        var next = new RectangleF(WidgetMenuRectangle(bounds).Left - 24, bounds.Y + 2, 20, 24);
+        var next = new RectangleF(WidgetMenuRectangle(bounds).Left - 22, bounds.Y + 5, 20, 24);
         var today = new RectangleF(next.Left - 26, next.Y, 24, 24);
         var previous = new RectangleF(today.Left - 22, next.Y, 20, 24);
-        return new(new(bounds.X + 8, bounds.Y, previous.Left - bounds.X - 12, 28), previous, today, next);
+        return new(new(bounds.X + 12, bounds.Y + 3, previous.Left - bounds.X - 14, 28), previous, today, next);
     }
 
     protected static bool IsCalendarNavigationPoint(DesktopWidget widget, PointF point)
@@ -266,17 +273,15 @@ internal abstract partial class WidgetSurfaceController
         var month = WidgetMonth(widget);
         var header = GetCalendarHeaderLayout(widget);
         WidgetText(graphics, month.ToString("yyyy.MM", CultureInfo.InvariantCulture), header.Title,
-            Mix(text, accent, .65), 12.5f, true);
+            text, WidgetContentVisuals.HeadingSize, true);
+        var navigation = RectangleF.Union(header.Previous, header.Next);
+        DrawContentWash(graphics, RectangleF.Inflate(navigation, 0, -2), text, 16, 8);
         foreach (var button in new[] { header.Previous, header.Today, header.Next })
         {
             var hovered = button == _hoveredCalendarButton;
-            if (button == header.Today || hovered)
-            {
-                using var buttonPath = RoundedRectangle(button, (float)Math.Min(6, WidgetCornerRadius));
-                using var buttonFill = new SolidBrush(Color.FromArgb(hovered ? 30 : 14, text));
-                graphics.FillPath(buttonFill, buttonPath);
-            }
-            if (button == header.Today) WidgetText(graphics, "今", button, text, 11.5f, centered: true);
+            if (hovered)
+                DrawContentWash(graphics, RectangleF.Inflate(button, 0, -2), text, 24, 7);
+            if (button == header.Today) WidgetText(graphics, "今", button, text, 11.5f, bold: true, centered: true);
             else TablerRuntimeIcons.Draw(graphics, button == header.Previous ? TablerRuntimeIcon.ChevronLeft : TablerRuntimeIcon.ChevronRight, button, text, 12);
         }
         var days = DesktopWidgets.CalendarDays(month);
@@ -284,7 +289,7 @@ internal abstract partial class WidgetSurfaceController
         var width = body.Width / 7;
         var height = (body.Height - 14) / 6;
         var labels = new[] { "一", "二", "三", "四", "五", "六", "日" };
-        for (var col = 0; col < 7; col++) WidgetText(graphics, labels[col], new(body.X + col * width, body.Y, width, 14), col >= 5 ? ContentTone("content-muted", text) : muted, 11, centered: true);
+        for (var col = 0; col < 7; col++) WidgetText(graphics, labels[col], new(body.X + col * width, body.Y - 2, width, 16), col >= 5 ? ContentTone("content-muted", text) : muted, 12, centered: true);
         for (var index = 0; index < days.Count; index++)
         {
             var cell = CalendarDayRectangle(widget, index);
@@ -302,8 +307,8 @@ internal abstract partial class WidgetSurfaceController
                 graphics.FillEllipse(brush, cell.X + (width - diameter) / 2, cell.Y + (height - diameter) / 2, diameter, diameter);
             }
             var color = selected ? ResolveAutoTextColor(accent) : days[index].Month == month.Month
-                ? index % 7 >= 5 ? ContentTone("content-muted", text) : text : Color.FromArgb(140, muted);
-            WidgetText(graphics, days[index].Day.ToString(CultureInfo.InvariantCulture), cell, color, 11.5f, selected, true);
+                ? index % 7 >= 5 ? ContentTone("content-muted", text) : text : Color.FromArgb(162, muted);
+            WidgetText(graphics, days[index].Day.ToString(CultureInfo.InvariantCulture), cell, color, 12.5f, selected, true);
         }
         DrawCalendarUpcomingEvents(graphics, widget, text, muted, accent);
     }

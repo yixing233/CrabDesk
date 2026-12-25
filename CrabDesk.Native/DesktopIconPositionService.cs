@@ -540,13 +540,11 @@ public static class DesktopIconPositionService
         }
     }
 
-    private static bool TryReadExplorerDesktopView(out ExplorerDesktopView explorerView)
+    private static IShellFolderViewDual3? GetDesktopDocument()
     {
-        explorerView = default;
         object? shellObject = null;
         IShellWindows? shellWindows = null;
         IWebBrowser? desktopBrowser = null;
-        IShellFolderViewDual3? desktopView = null;
         try
         {
             var shellType = Type.GetTypeFromProgID("Shell.Application");
@@ -555,7 +553,7 @@ public static class DesktopIconPositionService
                 shell.Windows(out shellWindows) != 0 ||
                 shellWindows is null)
             {
-                return false;
+                return null;
             }
 
             object location = null!;
@@ -568,9 +566,44 @@ public static class DesktopIconPositionService
                     ShellWindowFindNeedDispatch,
                     out desktopBrowser) != 0 ||
                 desktopBrowser is null ||
-                desktopBrowser.GetDocument(out desktopView) != 0 ||
-                desktopView is null ||
-                desktopView.GetSortColumns(out var sortColumns) != 0)
+                desktopBrowser.GetDocument(out var desktopView) != 0)
+            {
+                return null;
+            }
+            return desktopView;
+        }
+        finally
+        {
+            ReleaseComObject(desktopBrowser);
+            ReleaseComObject(shellWindows);
+            ReleaseComObject(shellObject);
+        }
+    }
+
+    // Obtain the running desktop's automation object. Creating Shell.Application
+    // alone can execute in the caller and pass its environment to child apps.
+    internal static object? GetExplorerApplication()
+    {
+        var desktopView = GetDesktopDocument();
+        try
+        {
+            return desktopView != null && desktopView.GetApplication(out var application) == 0
+                ? application : null;
+        }
+        finally
+        {
+            ReleaseComObject(desktopView);
+        }
+    }
+
+    private static bool TryReadExplorerDesktopView(out ExplorerDesktopView explorerView)
+    {
+        explorerView = default;
+        IShellFolderViewDual3? desktopView = null;
+        try
+        {
+            desktopView = GetDesktopDocument();
+            if (desktopView is null || desktopView.GetSortColumns(out var sortColumns) != 0)
             {
                 return false;
             }
@@ -591,9 +624,6 @@ public static class DesktopIconPositionService
         finally
         {
             ReleaseComObject(desktopView);
-            ReleaseComObject(desktopBrowser);
-            ReleaseComObject(shellWindows);
-            ReleaseComObject(shellObject);
         }
     }
 

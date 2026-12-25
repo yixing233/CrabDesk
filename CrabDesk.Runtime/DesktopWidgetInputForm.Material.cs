@@ -127,7 +127,7 @@ internal abstract partial class DesktopWidgetInputForm
         return brush;
     }
 
-    private sealed class PopupKeyboardFilter(Interop.HwndSource source) : Forms.IMessageFilter
+    internal sealed class PopupKeyboardFilter(Interop.HwndSource source) : Forms.IMessageFilter
     {
         public bool PreFilterMessage(ref Forms.Message message)
         {

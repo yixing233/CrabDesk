@@ -54,22 +54,20 @@ export function GeneralPage() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title="偏好">
+      <SettingsSection title="启动">
         <ToggleRow
           title="登录 Windows 后启动"
           checked={general.startWithWindows}
           onChange={(value) => void set("general", { startWithWindows: value })}
         />
         <ToggleRow
-          title="删除盒子前确认"
-          checked={general.confirmDeleteBox}
-          onChange={(value) => void set("general", { confirmDeleteBox: value })}
-        />
-        <ToggleRow
           title="启动后仅驻留托盘"
           checked={general.launchToTray}
           onChange={(value) => void set("general", { launchToTray: value })}
         />
+      </SettingsSection>
+
+      <SettingsSection title="桌面内容">
         <ToggleRow
           title="显示系统桌面项目"
           checked={general.showSystemItems}
@@ -86,12 +84,6 @@ export function GeneralPage() {
           checked={general.refreshAfterRename}
           onChange={(value) => void set("general", { refreshAfterRename: value })}
         />
-        <ToggleRow
-          title="界面动画"
-          description="盒子展开、悬停与滚动条过渡使用动画"
-          checked={general.animationEnabled}
-          onChange={(value) => void set("general", { animationEnabled: value })}
-        />
       </SettingsSection>
 
       <SettingsSection title="应用外观">
@@ -101,6 +93,12 @@ export function GeneralPage() {
           value={general.themeMode}
           options={THEME_OPTIONS}
           onChange={(value) => void set("general", { themeMode: value })}
+        />
+        <ToggleRow
+          title="界面动画"
+          description="统一控制盒子、中转站和弹出菜单等界面的过渡动画"
+          checked={general.animationEnabled}
+          onChange={(value) => void set("general", { animationEnabled: value })}
         />
       </SettingsSection>
 

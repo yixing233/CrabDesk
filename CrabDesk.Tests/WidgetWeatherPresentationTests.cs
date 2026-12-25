@@ -10,6 +10,9 @@ public sealed class WidgetWeatherPresentationTests
     {
         var layout = WidgetWeatherPresentation.Arrange(372, 180, radius, multipleCities);
         Assert.Equal(6, layout.Hours.Count);
+        Assert.True(layout.Hours[0].Time.Y >= layout.Status.Y + layout.Status.Height + 8);
+        if (multipleCities)
+            Assert.True(layout.Hours[0].Temperature.Y + layout.Hours[0].Temperature.Height + 6 <= layout.Previous.Y);
         Assert.Equal(layout.City.Y, layout.Forecast.Y);
         Assert.Equal(layout.City.Height, layout.Description.Height);
         Assert.InRange(layout.Icon.Y + layout.Icon.Height / 2,

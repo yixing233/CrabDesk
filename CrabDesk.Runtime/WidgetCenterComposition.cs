@@ -68,7 +68,7 @@ internal sealed class WidgetCenterComposition : IDisposable
     internal void AnimateOffset(float offset, TimeSpan duration)
     {
         var compositor = _controller.Compositor;
-        using var easing = compositor.CreateCubicBezierEasingFunction(new(1f / 3, 1), new(2f / 3, 1));
+        using var easing = compositor.CreateCubicBezierEasingFunction(new(DesktopMotion.PanelX, 1), new(DesktopMotion.PanelEndX, 1));
         using var animation = compositor.CreateVector3KeyFrameAnimation();
         // StartingValue hands off the compositor's current presentation value
         // when a closing animation is replaced by an opening animation.

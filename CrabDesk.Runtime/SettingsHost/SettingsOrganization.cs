@@ -44,18 +44,37 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
 
     private static string Wire<T>(T value) where T : Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
-    private static object Rule(OrganizationRule rule) => new
+    internal sealed record Destination(Guid BoxId, string BoxTitle, Guid? TabId, string? TabTitle)
+    {
+        private static Destination FromBox(DesktopBox box, Guid? tabId) =>
+            new(box.Id, box.Title.Trim(), tabId, tabId is null ? null :
+                box.ManualTabs.First(tab => tab.Id == tabId).Title.Trim());
+
+        public static Destination? ForRule(CrabDeskState state, OrganizationRule rule) =>
+            rule.Action == OrganizationRuleAction.AssignToBox && BoxCategoryResolver.ResolveRule(state, rule) is { } target
+                ? FromBox(target.Box, target.TabId) : null;
+
+        public static Destination? ForDecision(CrabDeskState state, OrganizationDecision decision) =>
+            decision.Action == OrganizationRuleAction.AssignToBox && decision.TargetBoxId is { } id
+                ? FromBox(state.Boxes.First(box => box.Id == id), decision.TargetTabId) : null;
+    }
+
+    private object Rule(OrganizationRule rule) => new
     {
         rule.Id, rule.Title, rule.Enabled, rule.Priority, rule.NamePattern, rule.Extensions,
         ItemKinds = rule.ItemKinds.Select(kind => Wire(kind)).ToArray(),
-        Action = Wire(rule.Action), rule.TargetBoxId
+        Action = Wire(rule.Action), rule.TargetBoxId, ResolvedTarget = Destination.ForRule(runtime.State, rule)
     };
 
     private object[] AllRules() => runtime.State.OrganizationRules.OrderBy(rule => rule.Priority).Select(Rule).ToArray();
     private string RuleState() => JsonSerializer.Serialize(new
     {
         runtime.State.Organization, runtime.State.OrganizationRules,
-        Boxes = runtime.State.Boxes.Select(box => new { box.Id, box.Title, box.IsMappedFolder })
+        Boxes = runtime.State.Boxes.Select(box => new
+        {
+            box.Id, box.Title, box.IsMappedFolder,
+            Tabs = box.ManualTabs.Select(tab => new { tab.Id, tab.Title })
+        })
     });
 
     private object Rules(string method, JsonElement args)
@@ -67,6 +86,10 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
                 CanUndo = runtime.CanUndoOrganization,
                 Boxes = runtime.State.Boxes.Where(box => !box.IsMappedFolder).Select(box => new { box.Id, box.Title }).ToArray()
             };
+
+        // Resolving a draft must not invalidate the user's current preview.
+        if (method == "organization.resolve")
+            return new { ResolvedTarget = Destination.ForRule(runtime.State, ReadRule(args)) };
 
         if (Running) throw new InvalidOperationException("请先等待 AI 整理完成或取消。");
         var previous = _rules;
@@ -81,7 +104,9 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
                 if (patch.ReassignExistingItems is { } reassign) runtime.SetReassignExistingItems(reassign);
                 return runtime.State.Organization;
             case "organization.save":
-                return Save(args.GetProperty("rule").Deserialize<RuleEdit>(Strict) ?? throw new JsonException());
+                var rule = ReadRule(args);
+                runtime.SaveOrganizationRule(rule);
+                return Rule(runtime.State.OrganizationRules.Single(item => item.Id == rule.Id));
             case "organization.delete":
                 var ids = args.GetProperty("ids").Deserialize<Guid[]>() ?? throw new JsonException();
                 if (ids.Length == 0 || ids.Distinct().Count() != ids.Length ||
@@ -107,7 +132,8 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
                     Decisions = decisions.Select(item => new
                     {
                         item.ItemKey, item.ItemName, item.RuleId, item.RuleTitle,
-                        Action = Wire(item.Action), item.TargetBoxId
+                        Action = Wire(item.Action), item.TargetBoxId, item.TargetTabId,
+                        ResolvedTarget = Destination.ForDecision(runtime.State, item)
                     }).ToArray()
                 };
             case "organization.apply":
@@ -130,8 +156,9 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
     private sealed record RuleEdit(Guid Id, string Title, bool Enabled, int Priority, DesktopItemKind[] ItemKinds,
         string NamePattern, string[] Extensions, OrganizationRuleAction Action, Guid? TargetBoxId);
 
-    private object Save(RuleEdit edit)
+    private OrganizationRule ReadRule(JsonElement args)
     {
+        var edit = args.GetProperty("rule").Deserialize<RuleEdit>(Strict) ?? throw new JsonException();
         if (edit.Id == Guid.Empty || string.IsNullOrWhiteSpace(edit.Title) || edit.NamePattern is null ||
             edit.ItemKinds is null || edit.Extensions is null || edit.Extensions.Any(item => item is null))
             throw new JsonException();
@@ -139,13 +166,12 @@ internal sealed partial class SettingsOrganization(CrabDeskRuntime runtime)
         var target = edit.Action == OrganizationRuleAction.AssignToBox ? edit.TargetBoxId : null;
         if (target is { } id && !runtime.State.Boxes.Any(box => box.Id == id && !box.IsMappedFolder))
             throw new InvalidOperationException("请选择有效的目标盒子。");
-        runtime.SaveOrganizationRule(new OrganizationRule
+        return new OrganizationRule
         {
             Id = edit.Id, Title = edit.Title, Enabled = edit.Enabled, BuiltInId = existing?.BuiltInId ?? "",
             NamePattern = edit.NamePattern, Extensions = edit.Extensions.ToList(), ItemKinds = edit.ItemKinds.ToList(),
             Action = edit.Action, TargetBoxId = target,
             TargetBoxIsExplicit = existing?.TargetBoxId == target ? existing?.TargetBoxIsExplicit : target.HasValue
-        });
-        return Rule(runtime.State.OrganizationRules.Single(rule => rule.Id == edit.Id));
+        };
     }
 }

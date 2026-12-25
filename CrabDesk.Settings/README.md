@@ -4,14 +4,18 @@ CrabDesk 的新设置窗口：Tauri 2 + React + TypeScript + Ant Design + Tabler
 
 ## 当前状态
 
-启动、二次启动、托盘和桌面菜单通过 C# 宿主打开设置。八个设置页和 AI 整理工作台已接入 Tauri。`CrabDesk.Host` 使用 WinForms 消息循环管理桌面运行时。浏览器中可预览全部 React 页面。
+启动、二次启动、托盘和桌面菜单通过 C# 宿主打开设置。十个设置页和 AI 整理工作台已接入 Tauri。`CrabDesk.Host` 使用 WinForms 消息循环管理桌面运行时。浏览器中可预览全部 React 页面。
+
+- 「桌面图标」(`desktop-icons`) 管理桌面与盒子共用的底板、箭头和高亮，以及桌面专用的名称字体。
+- 「盒子外观」沿用 `appearance` 入口，分为外观、标题栏、内容布局和交互。对单个盒子的调整仍在「桌面盒子」中进行。
+- 「文件中转站」(`file-shelf`) 通过现有的 `widgets.*` 接口管理全局悬浮窗，只有首次开启时才创建实例。
 
 原「诊断」页已并入 **关于**：桌面响应测量、结论、指标与第三方 Shell 扩展列表都在「关于 → 桌面响应诊断」分区里，旧链接 `#diagnostics` 会重定向到 `#about`。
 
 另有独立工作台 **AI 整理**（`#ai`），从「整理规则 → AI 整理 → 打开 AI 整理」进入：
 左侧为桌面图标网格（选择 / 搜索 / 分类角标），右侧为 AI 对话轨迹与结果分组。
 
-宿主命令行支持 `--show-settings [page]`。省略页面时打开常规，页面可选 `general`、`appearance`、`widgets`、`boxes`、`hotkeys`、`organization`、`backup`、`about` 和 `ai`。`diagnostics` 指向关于，`--show-widgets` 打开小组件，`--ai-organize` 打开 AI 工作台。已有宿主会接收同一组命令。新宿主兼容 `--legacy-settings` 参数并转到 Tauri。设置程序缺失、启动失败、协议不兼容或超时会提示重试。旧 WinUI 宿主仅供源码对照。
+宿主命令行支持 `--show-settings [page]`。省略页面时打开常规，页面可选 `general`、`hotkeys`、`desktop-icons`、`appearance`、`widgets`、`boxes`、`organization`、`file-shelf`、`backup`、`about` 和 `ai`。`diagnostics` 指向关于，`--show-widgets` 打开小组件，`--ai-organize` 打开 AI 工作台。已有宿主会接收同一组命令。新宿主兼容 `--legacy-settings` 参数并转到 Tauri。设置程序缺失、启动失败、协议不兼容或超时会提示重试。旧 WinUI 宿主仅供源码对照。
 
 | 模式 | 行为 |
 | --- | --- |

@@ -157,6 +157,10 @@ patch_command!(
 );
 patch_command!(settings_set_icon_skin, "settings.setIconSkin");
 patch_command!(
+    settings_reset_appearance_group,
+    "settings.resetAppearanceGroup"
+);
+patch_command!(
     settings_set_widget_appearance,
     "settings.setWidgetAppearance"
 );
@@ -254,6 +258,7 @@ fn main() {
             settings_set_desktop_icon_label,
             settings_set_icon_skin,
             settings_reset_appearance,
+            settings_reset_appearance_group,
             desktop_get_status,
             desktop_reconnect,
             desktop_set_paused

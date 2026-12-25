@@ -206,9 +206,15 @@ internal sealed class DesktopAcrylicHost : Forms.Form
 
     internal void ShowAtDesktop()
     {
+        if (_restoring) return;
         _desktopDisplayRequested = true;
         _desktopOrderMonitor ??= new DesktopOrderMonitor(_desktopView, OnDesktopOrderChanged);
-        Show();
+        // ShowWindow sends WM_WINDOWPOSCHANGED before the shell has settled
+        // the owner group's Z-order. Keep the pre-show position constraint,
+        // but don't reenter SetWindowPos until Show returns.
+        _restoring = true;
+        try { Show(); }
+        finally { _restoring = false; }
         _orderTimer.Start();
         EnsureDesktopPlacement();
     }

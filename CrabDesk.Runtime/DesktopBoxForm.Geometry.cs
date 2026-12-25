@@ -37,16 +37,83 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         ReconcileBoxSearch();
     }
 
+    private bool CompactHeader(BoxGeometry geometry) =>
+        geometry.IsCollapsed && _runtime.State.Settings.Appearance.CompactCollapsedBoxes;
+
+    private bool ShowCollapsedDetails => _runtime.State.Settings.Appearance.ShowCollapsedDetails;
+
+    private float BoxRadius(DesktopBox box, double height)
+    {
+        var settings = _runtime.State.Settings.Appearance;
+        var radius = (float)settings.CornerRadius;
+        return settings.CompactCollapsedBoxes
+            ? Math.Min(radius, WidgetContentVisuals.InnerRadius + .25f * (float)Math.Max(0, height - box.Appearance.TitleBarHeight))
+            : radius;
+    }
+
+    internal static double CompactWidth(DesktopBox box, double height, bool showDetails = true)
+    {
+        var travel = box.Bounds.Height - box.Appearance.TitleBarHeight;
+        if (travel <= 0) return box.Bounds.Width;
+        var fraction = Math.Clamp((height - box.Appearance.TitleBarHeight) / travel, 0, 1);
+        if (fraction >= 1) return box.Bounds.Width;
+        // Reserve icon and badge space only when drawn. Estimate the title
+        // in ems without allocating fonts or measuring text on every hit test.
+        var ems = 0d;
+        foreach (var ch in box.Title) ems += ch < 128 ? .64 : 1;
+        var text = ems * box.Appearance.TitleFontSize * 4 / 3;
+        var width = Math.Min(box.Bounds.Width, showDetails
+            ? Math.Clamp(88 + text, 124, 228)
+            : Math.Clamp(40 + text, 88, 228));
+        return width + (box.Bounds.Width - width) * fraction;
+    }
+
+    private readonly Dictionary<Guid, double> _compactOffsets = [];
+
+    internal static void ArrangeCompactHeaders(IEnumerable<DesktopBox> boxes, Dictionary<Guid, double> offsets, bool showDetails = true)
+    {
+        // Resolve once per workspace change, independently of hover stacking order.
+        // Keep each grip inside its expanded footprint so it stays under the pointer.
+        offsets.Clear();
+        var placed = new List<LayoutRect>();
+        foreach (var box in boxes.Where(b => b.ExpandOnHover).OrderBy(b => b.Bounds.X).ThenBy(b => b.Id))
+        {
+            var height = box.Appearance.TitleBarHeight;
+            var width = CompactWidth(box, height, showDetails);
+            var x = box.Bounds.X;
+            foreach (var other in placed)
+            {
+                if (box.Bounds.Y >= other.Y + other.Height || box.Bounds.Y + height <= other.Y) continue;
+                if (x < other.X + other.Width + 8 && x + width + 8 > other.X)
+                    x = other.X + other.Width + 8;
+            }
+            x = Math.Min(x, box.Bounds.X + box.Bounds.Width - width);
+            if (x > box.Bounds.X) offsets[box.Id] = x - box.Bounds.X;
+            placed.Add(new(x, box.Bounds.Y, width, height));
+        }
+    }
+
+    private LayoutRect VisualBoxBounds(DesktopBox box, double height)
+    {
+        var saved = box.Bounds;
+        if (!_runtime.State.Settings.Appearance.CompactCollapsedBoxes || height >= saved.Height)
+            return saved with { Height = height };
+        var width = CompactWidth(box, height, ShowCollapsedDetails);
+        var offset = _compactOffsets.GetValueOrDefault(box.Id);
+        if (offset > 0)
+            offset *= Math.Clamp((saved.Height - height) / Math.Max(1, saved.Height - box.Appearance.TitleBarHeight), 0, 1);
+        return new(saved.X + offset, saved.Y, width, height);
+    }
+
     private BoxGeometry CreateBoxGeometry(DesktopBox box, float height, bool isCollapsed)
     {
         var titleBarHeight = (float)box.Appearance.TitleBarHeight;
-        var bounds = new RectangleF(
-            (float)box.Bounds.X,
-            (float)box.Bounds.Y,
-            (float)box.Bounds.Width,
-            height);
+        var visual = VisualBoxBounds(box, height);
+        var bounds = new RectangleF((float)visual.X, (float)visual.Y, (float)visual.Width, height);
         var header = new RectangleF(bounds.X, bounds.Y, bounds.Width, titleBarHeight);
-        var headerActions = CalculateHeaderActionBounds(header);
+        var headerActions = _heightAnimations.ContainsKey(box.Id) ||
+            (isCollapsed && _runtime.State.Settings.Appearance.CompactCollapsedBoxes)
+            ? default : CalculateHeaderActionBounds(header);
         // Resolve the active view against the complete tab set before hiding
         // the tab bar for a collapsed box. Replacing the source tabs with an
         // empty list first would clear the active manual tab/category and make
@@ -116,6 +183,9 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
 
             var geometry = _boxes[index];
             var height = (float)GetVisualBoxHeight(geometry.Box);
+            var visual = VisualBoxBounds(geometry.Box, height);
+            var width = (float)visual.Width;
+            var bounds = new RectangleF((float)visual.X, geometry.Bounds.Y, width, height);
             var frameDirtyBounds = CalculateHeightAnimationFrameDirtyBounds(
                 new RectangleF(
                     geometry.Bounds.X,
@@ -125,6 +195,11 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
                 geometry.Bounds.Height,
                 height,
                 (float)_runtime.State.Settings.Appearance.CornerRadius);
+            // A full-width box also needs its already revealed rows repainted during the fade.
+            var fading = _heightAnimations.TryGetValue(boxId, out var animation) &&
+                animation.ContentOpacity(geometry.Box, height) != animation.ContentOpacity(geometry.Box, geometry.Bounds.Height);
+            if (fading || width != geometry.Bounds.Width || bounds.X != geometry.Bounds.X)
+                frameDirtyBounds = RectangleF.Inflate(RectangleF.Union(bounds, geometry.Bounds), 2, 2);
             if (!frameDirtyBounds.IsEmpty)
             {
                 _pendingHeightAnimationFrameDirtyBounds =
@@ -132,14 +207,10 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
                         ? RectangleF.Union(pending, frameDirtyBounds)
                         : frameDirtyBounds;
             }
-            var bounds = new RectangleF(
-                geometry.Bounds.X,
-                geometry.Bounds.Y,
-                geometry.Bounds.Width,
-                height);
             _boxes[index] = geometry with
             {
                 Bounds = bounds,
+                Header = new RectangleF(bounds.X, bounds.Y, width, geometry.Header.Height),
                 Body = new RectangleF(
                     geometry.Body.X,
                     geometry.Body.Y,
@@ -160,7 +231,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         {
             return geometry;
         }
-        var offsetX = (float)_movingBox.Bounds.X - geometry.Bounds.X;
+        var offsetX = (float)VisualBoxBounds(_movingBox, geometry.Bounds.Height).X - geometry.Bounds.X;
         var offsetY = (float)_movingBox.Bounds.Y - geometry.Bounds.Y;
         if (Math.Abs(offsetX) < float.Epsilon && Math.Abs(offsetY) < float.Epsilon)
         {
@@ -195,6 +266,10 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             return;
         }
 
+        // Hit targets follow the fixed grid in the animation bitmap. The caller
+        // still clips pointer input to the currently revealed body.
+        if (_heightAnimations.ContainsKey(geometry.Box.Id))
+            geometry = CreateBoxGeometry(geometry.Box, (float)geometry.Box.Bounds.Height, isCollapsed: false);
         destination ??= _items;
         var items = GetVisibleItemsForBox(geometry);
         var appearance = _runtime.State.Settings.Appearance;

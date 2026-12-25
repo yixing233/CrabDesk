@@ -28,6 +28,8 @@ public sealed record IconSkinOptions(
 {
     public bool ShowShortcutArrow { get; init; } = true;
     public IconSkinStyle Style { get; init; }
+    public int AppSizePercent { get; init; } = AppIconGeometry.DefaultSize;
+    public int AppCornerPercent { get; init; } = AppIconGeometry.DefaultCorner;
 
     public static readonly IconSkinOptions Disabled =
         new(false, Color.White, Color.FromArgb(0xDD, 0xE6, 0xF2), Color.White);
@@ -55,6 +57,7 @@ public sealed record IconSkinOptions(
             BadgeColor.ToArgb(),
             ShowShortcutArrow,
             Style,
+            (AppSizePercent, AppCornerPercent),
             FlatIconSkin.Version);
 
     private static Color ParseColor(string? value, Color fallback)
@@ -86,11 +89,11 @@ public sealed record IconSkinOptions(
 public static partial class FlatIconSkin
 {
     /// <summary>Bumped whenever the recipe changes, to invalidate icon caches.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     // Ratios measured off the reference render.
     private const double ArtworkInsetFraction = 0.14;
-    private const double CornerFactor = 0.225;
+    private const double DefaultCornerPercent = 22.5;
     private const double BadgeSeatFraction = 0.20;
     private const double BadgeCornerFraction = 0.05;
     // The seat keeps a legibility floor, but it has to be small enough that a
@@ -106,7 +109,7 @@ public static partial class FlatIconSkin
     private const int SupersampleBelow = 64;
 
     private static readonly object MaskGate = new();
-    private static readonly Dictionary<int, byte[]> MaskCache = [];
+    private static readonly Dictionary<(int Size, double Corner), byte[]> MaskCache = [];
 
     /// <summary>
     /// Renders <paramref name="source"/> as a flat icon. The returned bitmap is
@@ -139,30 +142,36 @@ public static partial class FlatIconSkin
             return RenderFile(source, size, options, FlatFileIconStyle.FromPath(parsingName));
         }
 
-        var work = size <= SupersampleBelow ? size * 2 : size;
+        var app = kind is IconSkinKind.App or IconSkinKind.Shortcut;
+        var scale = app ? Math.Clamp(options.AppSizePercent, AppIconGeometry.MinSize, AppIconGeometry.MaxSize) : 100;
+        var corner = app ? Math.Clamp(options.AppCornerPercent, AppIconGeometry.MinCorner, AppIconGeometry.MaxCorner) : DefaultCornerPercent;
+        // Centre the plate on whole physical pixels without changing the shell
+        // slot, label position, hit area or drag geometry.
+        var inset = Math.Min((size - 16) / 2, (int)Math.Round(size * (100 - scale) / 200d));
+        var edge = size - 2 * inset;
+        var work = edge <= SupersampleBelow ? edge * 2 : edge;
 
         var artwork = ReadRgba(source);
-        var (artX, artY, artW, artH) = AlphaBounds(artwork, source.Width, source.Height);
-        var fullBleed = IsFullBleed(artwork, source.Width, (artX, artY, artW, artH));
+        var bounds = AlphaBounds(artwork, source.Width, source.Height, app ? 64 : 8);
+        var coverage = ArtworkCoverage(artwork, source.Width, bounds);
+        var fullBleed = Math.Min(bounds.W, bounds.H) >= Math.Max(bounds.W, bounds.H) * .9 &&
+            coverage >= FullBleedCoverage;
 
         var tile = new byte[work * work * 4];
-        var mask = SquircleMask(work);
-        var plate = kind is IconSkinKind.App or IconSkinKind.Shortcut
-            ? options.AppPlate : options.FolderPlate;
+        var mask = SquircleMask(work, corner);
+        var plate = app ? options.AppPlate : options.FolderPlate;
+        if (!fullBleed) FillPlate(tile, work, plate, options.Style);
 
-        if (fullBleed)
-        {
-            // The artwork IS the tile: scale it to fill and let the mask shape it.
-            DrawArtworkFit(artwork, source.Width, source.Height, (artX, artY, artW, artH), tile, work, fullBleed: true);
-        }
-        else
-        {
-            FillPlate(tile, work, plate, options.Style);
-            DrawArtworkFit(artwork, source.Width, source.Height, (artX, artY, artW, artH), tile, work, fullBleed: false);
-        }
+        // Sparse and narrow logos otherwise look much smaller than circles.
+        // A native tile keeps its own background and never gets an extra frame.
+        var density = coverage * Math.Min(bounds.W, bounds.H) / Math.Max(bounds.W, bounds.H);
+        var padding = app ? Math.Clamp(.055 + density * .09, .08, .135) : ArtworkInsetFraction;
+        DrawArtworkFit(artwork, source.Width, source.Height, bounds, tile, work, fullBleed, padding);
 
         if (options.Style == IconSkinStyle.Gradient)
-            DrawPlateRim(tile, work);
+            DrawPlateRim(tile, work, corner);
+        else if (app && !fullBleed)
+            DrawPlateRim(tile, work, corner, subtle: true);
 
         // Both lanes end up shaped by the same mask: a plated icon is clipped back
         // to its own anti-aliased rim, and a full-bleed tile is carved into the
@@ -174,18 +183,18 @@ public static partial class FlatIconSkin
             DrawBadge(tile, work, options.BadgeColor);
         }
 
-        return work == size ? ToBitmap(tile, work) : DownsampleTile(tile, work);
+        return work == edge ? ToBitmap(tile, edge, edge, inset) : DownsampleTile(tile, work, inset);
     }
 
     // ---- shape -------------------------------------------------------------
 
     /// <summary>
     /// The continuous-corner squircle as a GDI+ path: three cubics per corner
-    /// around a 0.225 of the edge radius, the same geometry the reference uses.
+    /// with continuous tangents where they meet the straight edges.
     /// </summary>
-    private static GraphicsPath SquirclePath(float size)
+    private static GraphicsPath SquirclePath(float size, double cornerPercent)
     {
-        var r = (float)(CornerFactor * size);
+        var r = (float)(cornerPercent * size / 100);
 
         PointF TL(float x, float y) => new(x * r, y * r);
         PointF TR(float x, float y) => new(size - x * r, y * r);
@@ -197,11 +206,11 @@ public static partial class FlatIconSkin
         path.AddLine(TL(1.528665f, 0f), TR(1.528665f, 0f));
         Corner(path, TR);
         path.AddLine(TR(0f, 1.528665f), BR(0f, 1.528665f));
-        Corner(path, BR);
+        Corner(path, (x, y) => BR(y, x));
         path.AddLine(BR(1.528665f, 0f), BL(1.528665f, 0f));
         Corner(path, BL);
         path.AddLine(BL(0f, 1.528665f), TL(0f, 1.528665f));
-        Corner(path, TL);
+        Corner(path, (x, y) => TL(y, x));
         path.CloseFigure();
         return path;
 
@@ -217,24 +226,34 @@ public static partial class FlatIconSkin
     }
 
     /// <summary>Coverage mask for the squircle, cached per pixel size.</summary>
-    private static byte[] SquircleMask(int size)
+    private static byte[] SquircleMask(int size, double corner = DefaultCornerPercent)
     {
         lock (MaskGate)
         {
-            if (MaskCache.TryGetValue(size, out var cached)) return cached;
+            if (MaskCache.TryGetValue((size, corner), out var cached)) return cached;
 
+            // Only alpha is needed for clipping. Bound the cache while the
+            // user experiments with sizes and radii on multiple monitors.
+            if (MaskCache.Count >= 96) MaskCache.Clear();
+            var coverage = new byte[size * size];
+            if (corner == 0)
+            {
+                Array.Fill(coverage, byte.MaxValue);
+                return MaskCache[(size, corner)] = coverage;
+            }
             using var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (var graphics = Graphics.FromImage(bitmap))
             {
                 graphics.Clear(Color.Transparent);
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = SquirclePath(size);
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                using var path = SquirclePath(size, corner);
                 using var brush = new SolidBrush(Color.White);
                 graphics.FillPath(brush, path);
             }
             var bytes = ReadRgba(bitmap);
-            MaskCache[size] = bytes;
-            return bytes;
+            for (var i = 0; i < coverage.Length; i++) coverage[i] = bytes[i * 4 + 3];
+            return MaskCache[(size, corner)] = coverage;
         }
     }
 
@@ -269,11 +288,11 @@ public static partial class FlatIconSkin
         (int)Math.Round(first.G + (second.G - first.G) * fraction),
         (int)Math.Round(first.B + (second.B - first.B) * fraction));
 
-    private static void DrawPlateRim(byte[] tile, int size)
+    private static void DrawPlateRim(byte[] tile, int size, double corner, bool subtle = false)
     {
-        var inset = Math.Max(1, (int)Math.Round(size * .032));
+        var inset = Math.Max(1, (int)Math.Round(size * (subtle ? .016 : .032)));
         var innerSize = size - 2 * inset;
-        var innerMask = SquircleMask(innerSize);
+        var innerMask = SquircleMask(innerSize, corner);
         for (var y = 0; y < size; y++)
         {
             var progress = y / (double)(size - 1);
@@ -283,9 +302,10 @@ public static partial class FlatIconSkin
                 var innerX = x - inset;
                 var innerY = y - inset;
                 var innerCoverage = (uint)innerX < innerSize && (uint)innerY < innerSize
-                    ? innerMask[(innerY * innerSize + innerX) * 4 + 3] : 0;
+                    ? innerMask[innerY * innerSize + innerX] : 0;
                 var offset = (y * size + x) * 4;
-                var alpha = (byte)Math.Round((255 - innerCoverage) * (.48 - .22 * progress) * tile[offset + 3] / 255);
+                var opacity = subtle ? .13 : .48 - .22 * progress;
+                var alpha = (byte)Math.Round((255 - innerCoverage) * opacity * tile[offset + 3] / 255);
                 if (alpha > 0) BlendOver(tile, offset, color.R, color.G, color.B, alpha);
             }
         }
@@ -298,7 +318,8 @@ public static partial class FlatIconSkin
         (int X, int Y, int W, int H) bounds,
         byte[] tile,
         int size,
-        bool fullBleed)
+        bool fullBleed,
+        double padding)
     {
         using var source = ToBitmap(artwork, sourceWidth, sourceHeight);
         using var layer = new Bitmap(size, size, PixelFormat.Format32bppArgb);
@@ -321,7 +342,7 @@ public static partial class FlatIconSkin
             }
             else
             {
-                var box = size - 2 * Math.Round(size * ArtworkInsetFraction);
+                var box = size - 2 * Math.Round(size * padding);
                 var scale = Math.Min(box / bounds.W, box / bounds.H);
                 var width = Math.Max(1, (int)Math.Round(bounds.W * scale));
                 var height = Math.Max(1, (int)Math.Round(bounds.H * scale));
@@ -359,7 +380,7 @@ public static partial class FlatIconSkin
         {
             for (var x = 0; x < seatPixels; x++)
             {
-                var alpha = mask[(y * seatPixels + x) * 4 + 3];
+                var alpha = mask[y * seatPixels + x];
                 if (alpha == 0) continue;
                 var targetX = seatX + x;
                 var targetY = seatY + y;
@@ -381,12 +402,12 @@ public static partial class FlatIconSkin
         {
             for (var x = 0; x < seatPixels; x++)
             {
-                var outer = mask[(y * seatPixels + x) * 4 + 3];
+                var outer = mask[y * seatPixels + x];
                 if (outer == 0) continue;
                 var localX = x - (innerX - seatX);
                 var localY = y - (innerY - seatY);
                 var inner = localX >= 0 && localY >= 0 && localX < innerSize && localY < innerSize
-                    ? innerMask[(localY * innerSize + localX) * 4 + 3]
+                    ? innerMask[localY * innerSize + localX]
                     : 0;
                 var coverage = Math.Max(0, outer - inner);
                 if (coverage == 0) continue;
@@ -439,7 +460,7 @@ public static partial class FlatIconSkin
         for (var i = 0; i < size * size; i++)
         {
             var offset = i * 4;
-            var coverage = mask[offset + 3];
+            var coverage = mask[i];
             if (coverage == 255) continue;
             if (coverage == 0)
             {
@@ -456,9 +477,8 @@ public static partial class FlatIconSkin
     /// Recognizes square tiles inside transparent padding, including tiles whose
     /// rounded corners are already transparent.
     /// </summary>
-    private static bool IsFullBleed(byte[] rgba, int width, (int X, int Y, int W, int H) bounds)
+    private static double ArtworkCoverage(byte[] rgba, int width, (int X, int Y, int W, int H) bounds)
     {
-        if (Math.Min(bounds.W, bounds.H) < Math.Max(bounds.W, bounds.H) * 0.9) return false;
         var total = bounds.W * bounds.H;
         var opaque = 0;
         for (var y = bounds.Y; y < bounds.Y + bounds.H; y++)
@@ -468,10 +488,10 @@ public static partial class FlatIconSkin
                 if (rgba[(y * width + x) * 4 + 3] >= 250) opaque++;
             }
         }
-        return opaque >= total * FullBleedCoverage;
+        return opaque / (double)total;
     }
 
-    private static (int X, int Y, int W, int H) AlphaBounds(byte[] rgba, int width, int height)
+    private static (int X, int Y, int W, int H) AlphaBounds(byte[] rgba, int width, int height, int threshold)
     {
         var minX = width;
         var minY = height;
@@ -481,7 +501,7 @@ public static partial class FlatIconSkin
         {
             for (var x = 0; x < width; x++)
             {
-                if (rgba[(y * width + x) * 4 + 3] <= 8) continue;
+                if (rgba[(y * width + x) * 4 + 3] <= threshold) continue;
                 if (x < minX) minX = x;
                 if (x > maxX) maxX = x;
                 if (y < minY) minY = y;
@@ -493,7 +513,7 @@ public static partial class FlatIconSkin
 
     // ---- pixel plumbing ----------------------------------------------------
 
-    private static Bitmap DownsampleTile(byte[] tile, int work)
+    private static Bitmap DownsampleTile(byte[] tile, int work, int inset = 0)
     {
         var size = work / 2;
         var output = new byte[size * size * 4];
@@ -524,7 +544,7 @@ public static partial class FlatIconSkin
                 output[target + 3] = (byte)((alpha + 2) / 4);
             }
         }
-        return ToBitmap(output, size);
+        return ToBitmap(output, size, size, inset);
     }
 
     private static void BlendOver(byte[] destination, int offset, byte r, byte g, byte b, int alpha)
@@ -604,11 +624,11 @@ public static partial class FlatIconSkin
 
     private static Bitmap ToBitmap(byte[] rgba, int size) => ToBitmap(rgba, size, size);
 
-    private static Bitmap ToBitmap(byte[] rgba, int width, int height)
+    private static Bitmap ToBitmap(byte[] rgba, int width, int height, int inset = 0)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        var bitmap = new Bitmap(width + 2 * inset, height + 2 * inset, PixelFormat.Format32bppArgb);
         var data = bitmap.LockBits(
-            new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            new Rectangle(inset, inset, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
         {
             unsafe

@@ -125,12 +125,29 @@ internal static class DependencyDetector
         }
     }
 
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8AF9FCA9-D889-4ED7-B5A2-AC052B94016D}_is1";
+
+    // A successful child process alone cannot establish that the caller's HKCU was upgraded.
+    internal static string VerifyInstallation(string directory, string version, string registration = UninstallKey)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(registration);
+        var host = Path.Combine(directory, "CrabDesk.exe");
+        var settings = Path.Combine(directory, "settings", "CrabDesk.Settings.exe");
+        if (!File.Exists(host) || !File.Exists(settings))
+            throw new IOException($"安装文件不完整，请重试安装到 {directory}。");
+
+        if (key?.GetValue("InstallLocation") is not string installed ||
+            !Path.TrimEndingDirectorySeparator(installed).Equals(Path.TrimEndingDirectorySeparator(directory), StringComparison.OrdinalIgnoreCase) ||
+            key.GetValue("DisplayVersion") as string != version ||
+            !host.Equals(key.GetValue("DisplayIcon") as string, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("当前用户的卸载信息未更新。请用原安装账户在原目录重新安装。");
+        return host;
+    }
+
     internal static bool TryGetExistingInstallation(out string? installPath, out string? installedVersion)
     {
         installPath = null;
         installedVersion = null;
-
-        const string uninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8AF9FCA9-D889-4ED7-B5A2-AC052B94016D}_is1";
 
         var hives = new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine };
         var views = new[] { RegistryView.Registry64, RegistryView.Registry32 };
@@ -142,7 +159,7 @@ internal static class DependencyDetector
                 try
                 {
                     using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                    using var key = baseKey.OpenSubKey(uninstallKey);
+                    using var key = baseKey.OpenSubKey(UninstallKey);
                     if (key != null)
                     {
                         var loc = key.GetValue("InstallLocation") as string;

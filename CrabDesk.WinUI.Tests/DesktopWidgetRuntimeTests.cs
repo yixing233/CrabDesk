@@ -996,6 +996,8 @@ public sealed class DesktopWidgetRuntimeTests
         runtime.State.Settings.Appearance.CornerRadius = 20;
         runtime.State.Settings.Appearance.IconHoverCornerRadius = 0;
         var widget = new DesktopWidget { Kind = DesktopWidgetKind.Todo, MonitorId = monitor.Id, Bounds = new(0, 0, width, 180),
+            // Compare the checkbox and row against a uniform surface at different heights.
+            ColorTheme = WidgetColorTheme.Dark,
             Tasks = [new() { Text = "测试", StartDate = new(2026, 10, 29), EndDate = new(2026, 10, 31) },
                 new() { Text = "整理资料" }, new() { Text = "检查结果" }, new() { Text = "同步进度" }, new() { Text = "准备明天" },
                 new() { Text = "已经完成的事项", IsCompleted = true }] };
@@ -1965,9 +1967,9 @@ public sealed class DesktopWidgetRuntimeTests
             {
                 using var probe = new Bitmap(4, 4);
                 using var probeGraphics = Graphics.FromImage(probe);
-                var slot = DesktopBoxForm.MeasureSpeedSlots(probeGraphics, bounds, 18, rightAligned: width < 300);
-                using var font = slot.Font;
-                Assert.Equal(18f, font.Size);
+                using var slot = DesktopBoxForm.MeasureSpeedSlots(probeGraphics, bounds, 18, rightAligned: width < 300);
+                Assert.Equal(18f, slot.Font.Size);
+                Assert.InRange(slot.UnitFont.Size, 12f, 14f);
                 return (NumberWidth: slot.NumberWidth, Gap: slot.Gap);
             })
             .ToArray();

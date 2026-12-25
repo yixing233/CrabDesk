@@ -19,6 +19,8 @@ public sealed class HostCommandTests
     [InlineData("--reconnect", "Reconnect")]
     [InlineData("--show-widgets", "Widgets")]
     [InlineData("--show-settings diagnostics", "About")]
+    [InlineData("--show-settings desktop-icons", "Desktop-icons")]
+    [InlineData("--show-settings file-shelf", "File-shelf")]
     [InlineData("--show-settings unknown", "Settings")]
     [InlineData("--legacy-settings --show-settings appearance", "Appearance")]
     public void ShellCommandsKeepTheirNamedEvents(string arguments, string expected)

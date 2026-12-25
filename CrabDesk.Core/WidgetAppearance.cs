@@ -1,7 +1,7 @@
 namespace CrabDesk.Core;
 
 // Zero retains the appearance of widgets saved before individual materials.
-public enum WidgetBackgroundMaterial { Inherit = 0, Solid = 1, Acrylic = 2 }
+public enum WidgetBackgroundMaterial { Inherit = 0, Solid = 1, Acrylic = 2, Transparent = 3 }
 public enum WidgetColorTheme { Signature = 0, Light = 1, Dark = 2 }
 
 public sealed record WidgetSurfaceAppearance(string Background, string Accent, string? GradientEnd, double Opacity, bool Acrylic);
@@ -37,7 +37,8 @@ public static class WidgetAppearance
         WidgetColorTheme? colorTheme = null)
     {
         // Center hosts can override the surface without changing saved desktop materials or lyrics transparency.
-        if (forceSolid || (widget.Kind != DesktopWidgetKind.Lyrics && widget.BackgroundMaterial == WidgetBackgroundMaterial.Solid))
+        var transparent = widget.Kind != DesktopWidgetKind.Lyrics && widget.BackgroundMaterial == WidgetBackgroundMaterial.Transparent;
+        if (forceSolid || transparent || (widget.Kind != DesktopWidgetKind.Lyrics && widget.BackgroundMaterial == WidgetBackgroundMaterial.Solid))
         {
             var theme = colorTheme ?? widget.ColorTheme;
             var dark = theme == WidgetColorTheme.Dark ||
@@ -45,7 +46,7 @@ public static class WidgetAppearance
                 widget.Kind is DesktopWidgetKind.Clock or DesktopWidgetKind.Weather or DesktopWidgetKind.Performance or
                     DesktopWidgetKind.Network or DesktopWidgetKind.ControlCenter;
             return new(dark ? widget.Kind == DesktopWidgetKind.Calendar ? "#FF000000" : "#FF1C1C1E" : "#FFFFFFFF",
-                Accent(widget.Kind, dark), null, 1, false);
+                Accent(widget.Kind, dark), null, transparent && !forceSolid ? 0 : 1, false);
         }
         var material = widgetAcrylic ?? new WidgetAcrylicSettings();
         var hasBackground = DesktopWidgets.HasBackground(widget);

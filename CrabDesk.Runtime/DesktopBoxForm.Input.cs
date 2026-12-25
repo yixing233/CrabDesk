@@ -592,11 +592,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
             var y = (screenPoint.Y - monitor.PixelBounds.Y) / monitor.DpiScale;
             return _runtime.State.Boxes.Any(box =>
                 string.Equals(box.MonitorId, monitor.Id, StringComparison.OrdinalIgnoreCase) &&
-                new LayoutRect(
-                    box.Bounds.X,
-                    box.Bounds.Y,
-                    box.Bounds.Width,
-                    GetVisualBoxHeight(box)).Contains(x, y));
+                VisualBoxBounds(box, GetVisualBoxHeight(box)).Contains(x, y));
         }
         return false;
     }
@@ -821,11 +817,8 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
 
     private bool IsInteractivePoint(PointF point)
     {
-        return DesktopWidgetItems.Any(widget => widget.Bounds.Contains(point.X, point.Y)) || DesktopBoxes.Any(box => new LayoutRect(
-            box.Bounds.X,
-            box.Bounds.Y,
-            box.Bounds.Width,
-            GetVisualBoxHeight(box)).Contains(point.X, point.Y));
+        return DesktopWidgetItems.Any(widget => widget.Bounds.Contains(point.X, point.Y)) ||
+            DesktopBoxes.Any(box => VisualBoxBounds(box, GetVisualBoxHeight(box)).Contains(point.X, point.Y));
     }
 
     private bool IsInteractivePointSafe(PointF point)
@@ -1605,11 +1598,12 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
         RequestDragRender();
     }
 
-    private LayoutRect ToVisualBounds(DesktopBox box, LayoutRect bounds) => new(
-        bounds.X,
-        bounds.Y,
-        bounds.Width,
-        IsEffectivelyCollapsed(box) ? box.Appearance.TitleBarHeight : bounds.Height);
+    private LayoutRect ToVisualBounds(DesktopBox box, LayoutRect bounds)
+    {
+        if (!IsEffectivelyCollapsed(box)) return bounds;
+        var visual = VisualBoxBounds(box, box.Appearance.TitleBarHeight);
+        return visual with { X = bounds.X + (visual.X - box.Bounds.X), Y = bounds.Y };
+    }
 
     private void AccumulateTransformDirtyBounds(LayoutRect bounds)
     {
@@ -1718,7 +1712,7 @@ internal sealed partial class DesktopBoxForm : WidgetSurfaceController
     private bool TryScrollBox(PointF point, int delta)
     {
         var box = _boxes.LastOrDefault(candidate => candidate.Bounds.Contains(point));
-        if (box is null)
+        if (box is null || box.IsCollapsed || _heightAnimations.ContainsKey(box.Box.Id))
         {
             return false;
         }

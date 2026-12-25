@@ -18,7 +18,7 @@ internal sealed partial class FileShelfWindow
         var right = left + width; var bottom = top + height;
         var progress = _transition.Progress;
         var edge = progress < 1 ? _edge : FileShelfDockEdge.None;
-        var radiusDip = 8 + 4 * progress;
+        const double radiusDip = 14;
         var dockRadiusDip = radiusDip * progress;
         var corners = edge switch
         {
@@ -30,12 +30,12 @@ internal sealed partial class FileShelfWindow
         };
         View.Shell.CornerRadius = corners;
         View.Shell.BorderThickness = new Thickness(progress);
+        _shellBackground.Opacity = FadeRange(progress, 0, .24);
         var radius = (int)Math.Round(Math.Min(radiusDip * DpiScale, Math.Min(width, height) / 2d));
         var dockRadius = Math.Min(radius, (int)Math.Round(dockRadiusDip * DpiScale));
         var shape = (left, top, width, height, radius, dockRadius, edge);
         if (_shape == shape) return;
-        // Use the same outline for the HWND and XAML. The opaque frame fills the
-        // antialiased fringe; transparent XAML corners must not expose a black HWND.
+        // The native region limits input. Leave the visible edge to WPF's alpha mask.
         if (_shape is null)
         {
             var noRounding = 1; var noBorder = unchecked((int)0xFFFFFFFE);

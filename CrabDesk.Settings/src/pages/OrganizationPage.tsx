@@ -28,9 +28,10 @@ import {
 } from "@tabler/icons-react";
 import { SettingRow, SettingsSection, ToggleRow } from "../components/SettingsControls";
 import { useSettings } from "../state/SettingsProvider";
+import { buildPreview, describeDestination } from "./organizationDestinations";
 import type {
   DesktopItemKind,
-  OrganizationDecision,
+  OrganizationDestination,
   OrganizationRule,
   OrganizationRuleAction,
   OrganizationSettings,
@@ -55,14 +56,7 @@ interface Notice {
   text: string;
 }
 
-interface OrganizationPreviewState {
-  previewId: string;
-  summary: string;
-  sections: Array<{
-    title: string;
-    items: Array<{ itemName: string; ruleTitle: string }>;
-  }>;
-}
+type OrganizationPreviewState = ReturnType<typeof buildPreview>;
 
 export function OrganizationPage() {
   const { api } = useSettings();
@@ -331,7 +325,7 @@ export function OrganizationPage() {
                   return;
                 }
 
-                setPreview(buildPreview(previewId, decisions, boxes));
+                setPreview(buildPreview(previewId, decisions));
               })
             }
           >
@@ -495,10 +489,13 @@ export function OrganizationPage() {
                   </span>
                   <span className="rule-criteria">{describeCriteria(rule)}</span>
                 </button>
-                <span className={`rule-destination is-${rule.action}`}>
+                <span
+                  className={`rule-destination is-${rule.action}`}
+                  title={describeDestination(rule.action, rule.title, rule.resolvedTarget)}
+                >
                   <DestinationIcon action={rule.action} />
                   <span className="rule-destination-text">
-                    {describeDestination(rule, boxes)}
+                    {describeDestination(rule.action, rule.title, rule.resolvedTarget)}
                   </span>
                 </span>
               </li>
@@ -535,11 +532,11 @@ export function OrganizationPage() {
             </div>
           </div>
           {preview.sections.map((section) => (
-            <div key={section.title} className="preview-section">
+            <div key={section.key} className="preview-section">
               <div className="preview-section-title">{section.title}</div>
               <ul className="preview-items">
                 {section.items.map((item) => (
-                  <li key={`${section.title}:${item.itemName}:${item.ruleTitle}`}>
+                  <li key={item.itemKey}>
                     <span>{item.itemName}</span>
                     <span className="preview-rule">由「{item.ruleTitle}」匹配</span>
                   </li>
@@ -565,31 +562,6 @@ export function OrganizationPage() {
       />
     </div>
   );
-}
-
-function buildPreview(
-  previewId: string,
-  decisions: OrganizationDecision[],
-  boxes: Array<{ id: string; title: string }>,
-): OrganizationPreviewState {
-  const groups = new Map<string, Array<{ itemName: string; ruleTitle: string }>>();
-  for (const decision of decisions) {
-    const title =
-      decision.action === "assignToBox"
-        ? `放入「${boxes.find((box) => box.id === decision.targetBoxId)?.title ?? "整理时创建"}」`
-        : decision.action === "keepUnassigned"
-          ? "保留在桌面"
-          : "忽略，不整理";
-    const list = groups.get(title) ?? [];
-    list.push({ itemName: decision.itemName, ruleTitle: decision.ruleTitle });
-    groups.set(title, list);
-  }
-
-  return {
-    previewId,
-    summary: `共 ${decisions.length} 项将被处理`,
-    sections: Array.from(groups, ([title, items]) => ({ title, items })),
-  };
 }
 
 function describeCriteria(rule: OrganizationRule): string {
@@ -621,22 +593,6 @@ function describeCriteria(rule: OrganizationRule): string {
   }
 
   return parts.length === 0 ? "所有项目" : parts.join("；");
-}
-
-function describeDestination(
-  rule: OrganizationRule,
-  boxes: Array<{ id: string; title: string }>,
-): string {
-  if (rule.action === "keepUnassigned") {
-    return "保留在桌面";
-  }
-
-  if (rule.action === "ignore") {
-    return "忽略，不整理";
-  }
-
-  const target = boxes.find((box) => box.id === rule.targetBoxId);
-  return target ? `放入「${target.title}」` : `整理时创建「${rule.title}」`;
 }
 
 /** Mirrors the three destinations: a box, the desktop, or skipped entirely. */
@@ -679,6 +635,9 @@ function RuleEditor({
   onCancel: () => void;
   onSave: (rule: OrganizationRule) => void;
 }) {
+  const { api } = useSettings();
+  const [resolved, setResolved] = useState<OrganizationDestination | null>();
+  const [resolutionFailed, setResolutionFailed] = useState(false);
   const [draft, setDraft] = useState<OrganizationRule | null>(rule);
   const [extensions, setExtensions] = useState("");
 
@@ -686,6 +645,31 @@ function RuleEditor({
     setDraft(rule ? structuredClone(rule) : null);
     setExtensions(rule ? rule.extensions.join(", ") : "");
   }, [rule]);
+
+  const title = draft?.title.trim();
+  const binding = draft?.targetBoxId ?? null;
+  const action = draft?.action;
+  useEffect(() => {
+    setResolutionFailed(false);
+    setResolved(undefined);
+    if (!rule || !title || action !== "assignToBox") return;
+    if (rule.action === action && rule.title === title && (rule.targetBoxId ?? null) === binding &&
+        rule.resolvedTarget !== undefined) {
+      setResolved(rule.resolvedTarget);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      void api.resolveOrganizationRule({ ...rule, title, action, targetBoxId: binding })
+        .then((target) => { if (active) setResolved(target); })
+        .catch(() => { if (active) setResolutionFailed(true); });
+    }, 160);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [api, rule, title, binding, action]);
 
   if (!draft) {
     return null;
@@ -762,11 +746,22 @@ function RuleEditor({
             <Select<string>
               value={draft.targetBoxId ?? ""}
               options={[
-                { value: "", label: `整理时创建「${draft.title}」` },
-                ...boxes.map((box) => ({ value: box.id, label: `「${box.title}」` })),
+                { value: "", label: "按规则名称自动匹配" },
+                ...boxes.map((box) => ({
+                  value: box.id,
+                  label: box.id === binding && resolved?.boxId === box.id
+                    ? resolved.tabTitle ?? box.title : box.title,
+                })),
               ]}
               onChange={(targetBoxId) => patch({ targetBoxId: targetBoxId || null })}
             />
+            {(!binding || resolved?.boxId !== binding) && (
+              <span className="setting-row-description" role="status">
+                {!title ? "请输入规则名称" : resolutionFailed ? "无法确认去向，请重新选择目标盒子"
+                  : resolved === undefined ? "正在确认去向…"
+                  : describeDestination(draft.action, title, resolved)}
+              </span>
+            )}
           </label>
         ) : null}
       </div>

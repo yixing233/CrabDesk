@@ -107,6 +107,15 @@ internal static class SetupPolicy
         return false;
     }
 
+    internal static string ResolveInstallFolder(string selected, string? previous)
+    {
+        var path = selected.Trim().Trim('"', '\'').TrimEnd('\\', '/');
+        if (!string.IsNullOrEmpty(previous) &&
+            path.Equals(previous.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            return path;
+        return EnsureAppFolder(selected);
+    }
+
     internal static string EnsureAppFolder(string path, string appName = "CrabDesk")
     {
         var clean = path?.Trim().Trim('"', '\'').TrimEnd('\\', '/') ?? string.Empty;

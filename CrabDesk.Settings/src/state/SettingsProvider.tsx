@@ -35,7 +35,7 @@ interface SettingsContextValue {
   commit: <K extends Section>(section: K, patch: SectionPatch<K>) => Promise<void>;
   /** Applies locally and commits in one step, for toggles and selects. */
   set: <K extends Section>(section: K, patch: SectionPatch<K>) => Promise<void>;
-  resetAppearance: () => Promise<void>;
+  resetAppearance: SettingsEdits["resetAppearance"];
   reconnectDesktop: () => Promise<void>;
   togglePaused: () => Promise<void>;
   dismissError: () => void;

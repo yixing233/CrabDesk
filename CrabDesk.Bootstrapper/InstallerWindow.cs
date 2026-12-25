@@ -612,7 +612,7 @@ internal sealed class InstallerWindow
                             item.GetDisplayName(0x80058000 /* SIGDN_FILESYSPATH */, out var path);
                             if (!string.IsNullOrWhiteSpace(path))
                             {
-                                chosenPath = SetupPolicy.EnsureAppFolder(path);
+                                chosenPath = path;
                             }
                         }
                     }
@@ -642,7 +642,7 @@ internal sealed class InstallerWindow
                             var selected = new string(pathChars).TrimEnd('\0');
                             if (!string.IsNullOrWhiteSpace(selected))
                             {
-                                chosenPath = SetupPolicy.EnsureAppFolder(selected);
+                                chosenPath = selected;
                             }
                         }
                         CoTaskMemFree(pidl);
@@ -655,7 +655,7 @@ internal sealed class InstallerWindow
 
             if (!string.IsNullOrWhiteSpace(chosenPath))
             {
-                chosenPath = SetupPolicy.EnsureAppFolder(chosenPath);
+                chosenPath = SetupPolicy.ResolveInstallFolder(chosenPath, _state.PreviousInstallPath);
                 _state.InstallPath = chosenPath;
                 if (_hwndPathEdit != IntPtr.Zero)
                 {
@@ -726,7 +726,7 @@ internal sealed class InstallerWindow
     private void StartInstallation()
     {
         _state.RestartRequired = false;
-        _state.InstallPath = SetupPolicy.EnsureAppFolder(_state.InstallPath);
+        _state.InstallPath = SetupPolicy.ResolveInstallFolder(_state.InstallPath, _state.PreviousInstallPath);
         _state.Page = InstallerPage.Installing;
         _state.ProgressPercentage = 0;
         _state.TargetProgressPercentage = 0;
@@ -891,7 +891,7 @@ internal sealed class InstallerWindow
             await Task.Delay(220, token);
 
             // Step 3: Run Inno Setup Payload (clean parameter format without inner quotes & elevated for Program Files)
-            var cleanDir = SetupPolicy.EnsureAppFolder(_state.InstallPath);
+            var cleanDir = _state.InstallPath;
             SetupPolicy.StopRunningAppInstances(cleanDir);
 
             _state.CurrentAction = "正在部署 CrabDesk 核心文件与资源...";
@@ -914,6 +914,8 @@ internal sealed class InstallerWindow
                 throw new InvalidOperationException($"CrabDesk 安装过程返回错误代码：{payloadExit}。");
             }
             _state.RestartRequired |= SetupPolicy.RequiresRestart(payloadExit);
+            if (!_state.RestartRequired)
+                DependencyDetector.VerifyInstallation(cleanDir, _state.Version);
 
             // Step 4: Finalize
             _state.TargetProgressPercentage = 100.0;

@@ -78,10 +78,9 @@ internal abstract partial class DesktopWidgetInputForm
             return;
         }
         var elapsed = Stopwatch.GetElapsedTime(_entranceStarted).TotalMilliseconds;
-        var fade = Math.Clamp(elapsed / 240, 0, 1);
-        Opacity = .01 + .99 * fade * fade * (3 - 2 * fade);
-        var travel = Math.Clamp(elapsed / 280, 0, 1);
-        MoveEntrance((int)Math.Round(_entranceDistance * Math.Pow(1 - travel, 3)));
+        Opacity = .01 + .99 * DesktopMotion.Feedback(elapsed / DesktopMotion.FeedbackMs);
+        var travel = DesktopMotion.Popup(elapsed / DesktopMotion.PopupMs);
+        MoveEntrance((int)Math.Round(_entranceDistance * (1 - travel)));
         if (travel == 1) StopPopupEntrance();
     }
 

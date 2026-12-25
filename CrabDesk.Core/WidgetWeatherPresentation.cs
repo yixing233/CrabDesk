@@ -55,25 +55,25 @@ public static class WidgetWeatherPresentation
         var right = width - inset;
         var bottom = height - inset;
         var cityLeft = Math.Max(inset + 216, right - 120);
-        var hoursTop = 88d;
-        var hoursBottom = Math.Min(158, bottom - (multipleCities ? 20 : 0));
+        var hoursTop = 90d;
+        var hoursBottom = Math.Min(160, bottom - (multipleCities ? 24 : 0));
         var hoursHeight = hoursBottom - hoursTop;
         var column = (width - inset * 2) / 6;
-        var iconSize = Math.Min(30, hoursHeight - 36);
+        var iconSize = Math.Min(30, hoursHeight - 34);
         var empty = new LayoutRect(inset, 20, 0, 0);
         return new(new(inset, 20, width - inset * 2, bottom - 20),
             // The wide card carries no header location buttons: the city name
             // switches cities and the hover menu owns the rest.
-            empty, new(cityLeft, 28, right - cityLeft, 18),
-            empty, new(right - 24, 4, 24, 24),
+            empty, new(cityLeft, 24, right - cityLeft, 18),
+            empty, new(right - 24, 0, 24, 24),
             // Icon artwork sits low in its canvas; align its visible center with the text ink.
-            new(inset + 48, 24, 94, 46), new(inset, 22, 42, 42),
-            new(inset + 146, 28, cityLeft - inset - 154, 38), empty, empty, empty,
-            new(inset, 70, cityLeft - inset - 10, 16),
+            new(inset + 48, 20, 94, 46), new(inset, 18, 42, 42),
+            new(inset + 146, 24, cityLeft - inset - 154, 38), empty, empty, empty,
+            new(inset, 66, cityLeft - inset - 10, 16),
             new(inset, bottom - 18, 28, 18), new(right - 28, bottom - 18, 28, 18),
             new(inset + 28, bottom - 18, width - inset * 2 - 56, 18))
         {
-            Description = new(cityLeft, 48, right - cityLeft, 18),
+            Description = new(cityLeft, 44, right - cityLeft, 18),
             Hours = Enumerable.Range(0, 6).Select(index =>
             {
                 var left = inset + index * column;

@@ -15,6 +15,71 @@ public sealed class WidgetContentRenderingTests
     [InlineData(1d)]
     [InlineData(1.25d)]
     [InlineData(1.5d)]
+    [InlineData(2d)]
+    public void CompactLabelsKeepTheirInkAtFractionalOrigins(double scale) => OnSta(() =>
+    {
+        using var fixture = new WidgetCenterRuntimeTests.Fixture();
+        using var surface = new DesktopBoxForm(fixture.Runtime, fixture.Runtime.Monitors[0]);
+        using var view = surface.EnterWidgetView();
+        var widget = new DesktopWidget { Kind = DesktopWidgetKind.ControlCenter };
+        var draw = typeof(WidgetSurfaceController).GetMethod("WidgetText", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int[] Render(float offset)
+        {
+            using var image = DesktopLayerBitmapFactory.Create(240, 100);
+            using var graphics = Graphics.FromImage(image);
+            using var typography = WidgetTextRendering.Begin(graphics, widget);
+            graphics.TranslateTransform(offset, offset);
+            graphics.ScaleTransform((float)scale, (float)scale);
+            draw.Invoke(null, [graphics, "屏幕布局", new RectangleF(8, 8, 80, 16), Color.White,
+                12f, false, true, false, false, false]);
+            var row = InkBounds(image, new(0, 0, image.Width, image.Height), c => c.A > 100);
+            Assert.InRange(row.Width / scale, 40, 51);
+            Assert.InRange(row.Height / scale, 9, 16);
+            return Enumerable.Range(0, image.Height).SelectMany(y => Enumerable.Range(0, image.Width)
+                .Select(x => image.GetPixel(x, y).ToArgb())).ToArray();
+        }
+        Assert.Equal(Render(0), Render(.15f));
+    });
+
+    [Fact]
+    public void InternalBrightnessFollowsTheSelectionOnAnExternalPrimaryDesktop()
+    {
+        var runtime = (CrabDeskRuntime)RuntimeHelpers.GetUninitializedObject(typeof(CrabDeskRuntime));
+        var screen = new LayoutRect(0, 0, 2560, 1440);
+        MonitorLayout Monitor(string id, bool panel) => new()
+        {
+            Id = id, DeviceName = id, IsPrimary = !panel, IsInternalDisplay = panel,
+            Bounds = screen, WorkArea = screen, PixelBounds = screen, PixelWorkArea = screen
+        };
+        Set(runtime, "<Monitors>k__BackingField", new[] { Monitor("external", false), Monitor("panel", true) });
+        var widget = new DesktopWidget { Kind = DesktopWidgetKind.ControlCenter, MonitorId = "external" };
+        Assert.Equal("外屏亮度", runtime.BrightnessLabels(widget).Slider);
+        widget.ControlBrightnessDisplayId = "panel";
+        Assert.Equal("内屏亮度", runtime.BrightnessLabels(widget).Slider);
+        Assert.StartsWith("内置屏", runtime.ControlBrightnessDisplayLabel(widget));
+        Assert.StartsWith("内置屏", runtime.ControlBrightnessDisplays[1].Label);
+    }
+
+    [Fact]
+    public void DisplayRowKeepsScreenIdentityBeforeLongModelNames()
+    {
+        var runtime = (CrabDeskRuntime)RuntimeHelpers.GetUninitializedObject(typeof(CrabDeskRuntime));
+        var screen = new LayoutRect(0, 0, 2560, 1440);
+        var monitor = new MonitorLayout { Id = "main", DeviceName = "main", IsPrimary = true,
+            Bounds = screen, WorkArea = screen, PixelBounds = screen, PixelWorkArea = screen,
+            ModelName = "Long manufacturer and panel name" };
+        Set(runtime, "<Monitors>k__BackingField", new[] { monitor });
+        var widget = new DesktopWidget { Kind = DesktopWidgetKind.ControlCenter, MonitorId = monitor.Id };
+        Assert.Equal("主屏 1 · 2560×1440 · " + monitor.ModelName, runtime.ControlBrightnessDisplayLabel(widget));
+        Assert.Contains("主屏", runtime.ControlBrightnessDisplays[0].Label);
+        widget.ControlBrightnessDisplayId = "other";
+        Assert.Equal("所选显示器已断开", runtime.ControlBrightnessDisplayLabel(widget));
+    }
+
+    [Theory]
+    [InlineData(1d)]
+    [InlineData(1.25d)]
+    [InlineData(1.5d)]
     public void EmptyMediaContentIsCenteredInThePanel(double scale) => OnSta(() =>
     {
         using var fixture = new WidgetCenterRuntimeTests.Fixture();
@@ -100,6 +165,8 @@ public sealed class WidgetContentRenderingTests
         runtime.State.Settings.DefaultBoxAppearance.BackgroundOpacity = 1;
         runtime.State.Settings.Appearance.CornerRadius = 20;
         var widget = new DesktopWidget { Kind = DesktopWidgetKind.Network, MonitorId = monitor.Id, Size = DesktopWidgetSize.Small,
+            // This pixel comparison needs a flat background. Signature has a diagonal tint.
+            ColorTheme = dark ? WidgetColorTheme.Dark : WidgetColorTheme.Light,
             NetworkDisplayMode = NetworkWidgetDisplayMode.Speeds, Bounds = new(20, 20, 180, 84),
             Network = new(DateTimeOffset.Now) { IsConnected = true, DownloadBytesPerSecond = 70.7 * 1024, UploadBytesPerSecond = 813.5 * 1024 } };
         runtime.State.Widgets.Add(widget);
@@ -141,6 +208,8 @@ public sealed class WidgetContentRenderingTests
     [Theory]
     [InlineData(false, 1d)]
     [InlineData(true, 1d)]
+    [InlineData(false, 1.25d)]
+    [InlineData(true, 1.25d)]
     [InlineData(false, 1.5d)]
     [InlineData(true, 1.5d)]
     [InlineData(false, 2d)]
@@ -166,7 +235,8 @@ public sealed class WidgetContentRenderingTests
             var widget = new DesktopWidget { Kind = kind, MonitorId = monitor.Id, Size = DesktopWidgetSize.Custom,
                 Bounds = new(20, 20, width, height), Text = "今天的灵感\n整理手头的工作，留一点时间给自己。", Translation = "Make room for a new idea.",
                 Tasks = [new() { Text = "整理今天的计划", EndDate = DateOnly.FromDateTime(DateTime.Today) }, new() { Text = "完成第一项任务", IsCompleted = true }],
-                Performance = new(now, 24, 12, 9_000_000_000, 16_000_000_000, 8, 400_000, 120_000, 100_000, 500_000),
+                Performance = new(now, 24, 12, 9_000_000_000, 16_000_000_000, 8, 400_000, 120_000, 100_000, 500_000)
+                    { CpuTemperatureCelsius = 27.9, GpuTemperatureCelsius = 66 },
                 Network = new(now) { IsConnected = true, NetworkType = "以太网", DownloadBytesPerSecond = 2_400_000, UploadBytesPerSecond = 384_000,
                     LatencyMilliseconds = 18, Processes = new(NetworkProcessStatus.Ready,
                         [new(100, "msedge", 1_600_000, 28000), new(200, "OneDrive", 640_000, 320_000), new(300, "steam", 180_000, 36000)]) },
@@ -203,10 +273,11 @@ public sealed class WidgetContentRenderingTests
                     Assert.True(colors > 20, $"Hardware {index} lost its filled color at {scale} DPI.");
                 }
             }
-            if (scale == 1 && Environment.GetEnvironmentVariable("CRABDESK_WIDGET_CONTENT_OUTPUT") is { Length: > 0 } output)
+            if (Environment.GetEnvironmentVariable("CRABDESK_WIDGET_CONTENT_OUTPUT") is { Length: > 0 } output)
             {
                 Directory.CreateDirectory(output);
-                image.Save(Path.Combine(output, $"{(dark ? "dark" : "light")}-{WidgetIconCatalog.GetName(kind)}-{width}.png"));
+                var suffix = scale == 1 ? "" : $"-{scale * 100:0}";
+                image.Save(Path.Combine(output, $"{(dark ? "dark" : "light")}-{WidgetIconCatalog.GetName(kind)}-{width}{suffix}.png"));
             }
         }
     });

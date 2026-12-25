@@ -304,10 +304,16 @@ public sealed class DesktopAcrylicTests
     }
 
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(1.25)]
-    [InlineData(1.5)]
-    public void AcrylicFramesKeepForegroundPixelsAndBackdropTogether(double scale)
+    [InlineData(1.0, false, true)]
+    [InlineData(1.25, false, true)]
+    [InlineData(1.5, false, true)]
+    [InlineData(1.0, true, true)]
+    [InlineData(1.25, true, true)]
+    [InlineData(1.5, true, true)]
+    [InlineData(1.0, true, false)]
+    [InlineData(1.25, true, false)]
+    [InlineData(1.5, true, false)]
+    public void AcrylicFramesKeepForegroundPixelsAndBackdropTogether(double scale, bool compact, bool details)
     {
         Exception? error = null;
         var thread = new Thread(() =>
@@ -317,6 +323,8 @@ public sealed class DesktopAcrylicTests
                 var runtime = (CrabDeskRuntime)RuntimeHelpers.GetUninitializedObject(typeof(CrabDeskRuntime));
                 var monitor = Monitor(-1920, 120, scale);
                 var state = new CrabDeskState();
+                state.Settings.Appearance.CompactCollapsedBoxes = compact;
+                state.Settings.Appearance.ShowCollapsedDetails = details;
                 var box = new DesktopBox { MonitorId = monitor.Id, Bounds = new(30, 50, 230, 300) };
                 state.Boxes.Add(box);
                 Set(runtime, "<State>k__BackingField", state);
@@ -333,17 +341,19 @@ public sealed class DesktopAcrylicTests
                 {
                     var bounds = box.Bounds;
                     var height = box.ExpandOnHover ? box.Appearance.TitleBarHeight : bounds.Height;
+                    var width = compact && box.ExpandOnHover ? DesktopBoxForm.CompactWidth(box, height, details) : bounds.Width;
+                    if (compact && box.ExpandOnHover) Assert.True(width < bounds.Width);
                     var region = Assert.Single(regions);
                     Assert.Equal(new RectangleF(
                         (float)(monitor.PixelBounds.X + bounds.X * scale),
                         (float)(monitor.PixelBounds.Y + bounds.Y * scale),
-                        (float)(bounds.Width * scale), (float)(height * scale)), region.ScreenBounds);
+                        (float)(width * scale), (float)(height * scale)), region.ScreenBounds);
                     Assert.Equal(form.PointToScreen(Point.Empty), origin);
                     var y = (int)((bounds.Y + 18) * scale);
                     Assert.True(bitmap.GetPixel((int)((bounds.X + 16) * scale), y).A > 0,
                         "The sharp foreground must be present at this frame's backdrop position.");
                     Assert.Equal(0, bitmap.GetPixel((int)((bounds.X - 12) * scale), y).A);
-                    Assert.Equal(0, bitmap.GetPixel((int)((bounds.X + bounds.Width + 12) * scale), y).A);
+                    Assert.Equal(0, bitmap.GetPixel((int)((bounds.X + width + 12) * scale), y).A);
                     if (box.ExpandOnHover)
                         Assert.Equal(0, bitmap.GetPixel((int)((bounds.X + 16) * scale),
                             (int)((bounds.Y + 100) * scale)).A);

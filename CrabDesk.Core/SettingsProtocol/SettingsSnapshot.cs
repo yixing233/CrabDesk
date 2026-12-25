@@ -13,7 +13,8 @@ public sealed record BoxSurfaceSnapshot(
     double BorderWidth, double BorderOpacity, string BorderColor, bool ShowResizeGrip,
     bool ShowBoxScrollBar, bool HoverFeedback);
 
-public sealed record TitleBarSnapshot(double Height, string Color, string FontFamily, double FontSize, bool Bold);
+public sealed record TitleBarSnapshot(double Height, string Color, string FontFamily, double FontSize, bool Bold,
+    bool CompactCollapsed = true, bool ShowCollapsedDetails = true);
 
 public sealed record IconsSnapshot(
     double IconSize, string LabelFontFamily, double LabelFontSize, bool ShowItemLabels,
@@ -23,7 +24,8 @@ public sealed record IconsSnapshot(
 public sealed record DesktopIconLabelSnapshot(bool CustomEnabled, string FontFamily, double FontSize);
 
 public sealed record IconSkinSnapshot(
-    bool Enabled, string Style, bool ShowShortcutArrow, string AppPlate, string FolderPlate, string BadgeColor);
+    bool Enabled, string Style, bool ShowShortcutArrow, string AppPlate, string FolderPlate, string BadgeColor,
+    int AppSizePercent, int AppCornerPercent);
 
 public sealed record AppearanceSettingsSnapshot(
     BoxSurfaceSnapshot BoxSurface, TitleBarSnapshot TitleBar, IconsSnapshot Icons,
@@ -89,7 +91,8 @@ public sealed record SettingsSnapshot(long Revision, GeneralSettingsSnapshot Gen
             global.BorderOpacity, Color(global.BorderColor), global.ShowResizeGrip,
             global.ShowBoxScrollBar, global.HoverFeedback);
         var title = new TitleBarSnapshot(box.TitleBarHeight, Color(box.TitleColor),
-            box.TitleFontFamily, box.TitleFontSize, box.TitleFontBold);
+            box.TitleFontFamily, box.TitleFontSize, box.TitleFontBold, global.CompactCollapsedBoxes,
+            global.ShowCollapsedDetails);
         var icons = new IconsSnapshot(
             box.IconSize, box.LabelFontFamily, box.LabelFontSize, box.ShowItemLabels,
             global.IconHoverCornerRadius, global.IconHorizontalSpacing, global.IconVerticalSpacing,
@@ -107,7 +110,8 @@ public sealed record SettingsSnapshot(long Revision, GeneralSettingsSnapshot Gen
             custom ? global.IconLabelFontSize : 9);
         var skin = new IconSkinSnapshot(global.IconSkinEnabled,
             SettingsProtocolJson.ToWireIconSkinStyle(global.IconSkinStyle), global.ShowShortcutArrow,
-            global.IconSkinAppPlate, global.IconSkinFolderPlate, global.IconSkinBadgeColor);
+            global.IconSkinAppPlate, global.IconSkinFolderPlate, global.IconSkinBadgeColor,
+            global.AppIconSizePercent, global.AppIconCornerPercent);
         var acrylic = global.WidgetAcrylic;
         var widgets = new WidgetAppearanceSnapshot(settings.WidgetCenter.Enabled,
             SettingsProtocolJson.ToWireThemeMode(settings.WidgetCenter.ThemeMode), global.ResolveWidgetCornerRadius(),

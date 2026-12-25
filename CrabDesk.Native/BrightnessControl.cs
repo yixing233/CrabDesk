@@ -141,13 +141,31 @@ internal static class BrightnessControl
                     parameters["Timeout"] = 0;
                     parameters["Brightness"] = level;
                     using var result = item.InvokeMethod("WmiSetBrightness", parameters, null);
-                    if (result?["ReturnValue"] is { } code && TryNumber(code, out var status) && status == 0) return true;
+                    // Some laptop drivers complete WmiSetBrightness without an
+                    // output object. Verify that exact panel before reporting success.
+                    var code = result?.Properties.Cast<PropertyData>()
+                        .FirstOrDefault(p => p.Name == "ReturnValue")?.Value;
+                    return ConfirmWmiWrite(code, level, () => ReadWmi(displayId));
                 }
             }
         }
         catch (Exception)
         {
             // Fall through to false: the caller keeps the old value on screen.
+        }
+        return false;
+    }
+
+    internal static bool ConfirmWmiWrite(object? code, byte level, Func<double?> readPanel)
+    {
+        if (code is bool accepted) return accepted;
+        if (code is not null) return TryNumber(code, out var status) && status == 0;
+        // The hardware worker coalesces slider updates. Bound the wait for
+        // panels that publish the new reading a little after the method returns.
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            if (attempt != 0) Thread.Sleep(30);
+            if (readPanel() == level) return true;
         }
         return false;
     }
